@@ -1,0 +1,75 @@
+<%- include('partials/head', { title: org.name }) %>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Cash flow overview</span>
+      <h1><%= org.name %></h1>
+      <p><%= org.city || '' %> · stock position as of today, sales over the last 28 days</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Inventory at cost</span><b><%= money(m.kpi.inventory) %></b></div>
+      <div class="kpi bad"><span>Cash trapped in dead &amp; excess stock</span><b><%= money(m.kpi.trapped) %></b><small><%= m.kpi.inventory ? Math.round(m.kpi.trapped / m.kpi.inventory * 100) : 0 %>% of inventory</small></div>
+      <div class="kpi"><span>Items at stock-out risk</span><b><%= m.kpi.atRisk %></b><small>cover shorter than lead time + 7 days</small></div>
+      <div class="kpi"><span>Suggested buy this week</span><b><%= money(m.kpi.reorderCash) %></b><small>only items that are moving</small></div>
+      <div class="kpi"><span>Inventory turns (annualised)</span><b><%= num(m.kpi.turns, 1) %>×</b></div>
+    </div>
+  </div>
+</section>
+<main class="wrap">
+<section class="grid2">
+  <div class="card"><span class="eyebrow dark">Stock health</span><h2>Where the inventory money sits</h2>
+    <div class="chart"><canvas id="statusChart" aria-label="Inventory value by status"></canvas></div></div>
+  <div class="card"><span class="eyebrow dark">Demand</span><h2>Weekly sales (₹)</h2>
+    <div class="chart"><canvas id="weeklyChart" aria-label="Weekly sales"></canvas></div></div>
+</section>
+
+<%
+  const trapped = m.items.filter(i => i.status === 'dead' || i.status === 'overstocked').sort((a,b) => b.trapped - a.trapped);
+  const reorder = m.items.filter(i => i.suggestQty > 0).sort((a,b) => (a.cover ?? 0) - (b.cover ?? 0));
+%>
+<section class="card">
+  <span class="eyebrow dark">Free the cash</span>
+  <h2>Dead &amp; overstocked: stop buying</h2>
+  <% if (!trapped.length) { %><p class="muted">Nothing stuck. 🎉</p><% } else { %>
+  <div class="scroll"><table>
+    <thead><tr><th>Item</th><th>Brand</th><th class="r">On hand (m)</th><th class="r">Stock value</th><th class="r">Cover (days)</th><th class="r">Days since last sale</th><th class="r">Cash trapped</th><th>Suggested action</th></tr></thead>
+    <tbody><% trapped.forEach(i => { %>
+      <tr><td><%= i.label %> <span class="tag <%= i.status %>"><%= i.status %></span></td><td><%= i.brand %></td>
+        <td class="r"><%= num(i.onHand) %></td><td class="r"><%= money(i.stockValue) %></td>
+        <td class="r"><%= i.cover === null ? '∞' : num(i.cover) %></td>
+        <td class="r"><%= i.daysSinceSale === null ? '—' : i.daysSinceSale %></td>
+        <td class="r strong"><%= money(i.trapped) %></td><td><%= i.action %></td></tr>
+    <% }) %></tbody></table></div><% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Next purchase</span>
+  <h2>Buy list: only what's moving</h2>
+  <% if (!reorder.length) { %><p class="muted">No purchases needed right now.</p><% } else { %>
+  <div class="scroll"><table>
+    <thead><tr><th>Item</th><th>Brand</th><th class="r">On hand (m)</th><th class="r">Sells / day (m)</th><th class="r">Cover (days)</th><th class="r">Lead time</th><th class="r">Suggested qty (m)</th><th class="r">Cost</th></tr></thead>
+    <tbody><% reorder.forEach(i => { %>
+      <tr><td><%= i.label %> <% if (i.status === 'reorder') { %><span class="tag reorder">reorder now</span><% } %></td><td><%= i.brand %></td>
+        <td class="r"><%= num(i.onHand) %></td><td class="r"><%= num(i.velocity, 1) %></td><td class="r"><%= num(i.cover ?? 0, 1) %></td>
+        <td class="r"><%= i.leadDays %> d</td><td class="r strong"><%= num(i.suggestQty) %></td><td class="r"><%= money(i.suggestCost) %></td></tr>
+    <% }) %></tbody></table></div><% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Suppliers</span>
+  <h2>Brand scorecard: who earns their shelf space?</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Brand</th><th class="r">Inventory (cost)</th><th class="r">Trapped</th><th class="r">Return per ₹ of stock*</th><th>Verdict</th></tr></thead>
+    <tbody><% m.brands.forEach(b => { %>
+      <tr><td><%= b.brand %></td><td class="r"><%= money(b.inv) %></td><td class="r"><%= money(b.trapped) %> (<%= Math.round(b.trappedPct * 100) %>%)</td>
+        <td class="r"><%= num(b.gmroi, 1) %>×</td><td><span class="tag v-<%= b.verdict.replace(' ', '').toLowerCase() %>"><%= b.verdict %></span></td></tr>
+    <% }) %></tbody></table></div>
+  <p class="muted small">* Annualised gross margin from the last 28 days of sales ÷ money tied up in that brand's stock.</p>
+</section>
+
+</main>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script type="application/json" id="chart-data"><%- JSON.stringify({ byStatus: m.byStatus, weekly: m.weekly }).replace(/</g, '\\u003c') %></script>
+<script src="/static/charts.js"></script>
+<%- include('partials/foot') %>

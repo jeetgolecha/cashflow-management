@@ -1,0 +1,22 @@
+<%- include('partials/head', { title: 'Sign in' }) %>
+<div class="login-page">
+  <section class="login-art">
+    <a class="brand" href="/">Cash<span>flow</span></a>
+    <span class="eyebrow">Inventory intelligence</span>
+    <h1>Buy what sells. <em>Free</em> the cash that doesn't.</h1>
+    <p>See the money stuck in dead and excess stock, and get a buy list built only from the fabrics that are actually moving.</p>
+  </section>
+  <section class="login-form">
+    <div class="login-box">
+      <h2>Welcome back</h2>
+      <p class="muted">Sign in to your dashboard.</p>
+      <% if (error) { %><p class="alert err" role="alert" style="margin-top:18px"><%= error %></p><% } %>
+      <form method="post" action="/login">
+        <label>Email <input type="email" name="email" required autofocus autocomplete="username"></label>
+        <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+        <button class="primary">Sign in</button>
+      </form>
+    </div>
+  </section>
+</div>
+<%- include('partials/foot') %>
