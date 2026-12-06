@@ -59,7 +59,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 
 - Auth with customer and admin roles; admin manages companies (incl. **region**) and users.
 - **Tolerant upload validation** with plain-English warnings ("done, with notes") and specific refusals.
-- **Month calendar on the Import page** (uploaded / partial / missing / older months, month-targeted upload, what more history unlocks).
+- **Import page built around one task**: the month due is named and preselected, a month selector (including replace) sits beside the file box, history is a slim timeline with the full grid tucked away, and older months can be added in bulk.
 - **Quanto importer**: header-matched parsing, sales/stock auto-detect, one-report-per-month rule, replace, reject reasons, import history, CLI for bulk history.
 - **Reports**: overview, supplier/brand/section scorecards, buy plan (open-to-buy), **purchase tips by brand with price ranges**, **clearance** (lot-level ladder with floors, batches, CSV, tracking; brand-level steps when there is no stock report).
 - **Seasonality**: region calendars, learned per-category lifts, forecast, year-on-year; feeds tips ceilings and the buy plan; Season tab.

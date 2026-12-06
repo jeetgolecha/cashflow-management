@@ -149,7 +149,7 @@ export async function loadFile(orgId: number, importId: number, path: string, or
       const m = [...counts.keys()].length > 1 ? [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0] : months[0], last = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
       if (opts.expectMonth && m !== opts.expectMonth) throw new Error(`You chose ${monthName(opts.expectMonth)}, but this file is for ${monthName(m)}. Pick the report for ${monthName(opts.expectMonth)}, or clear the month choice to upload it as ${monthName(m)}.`);
       const held = one<{ n: number; d: number | null }>("SELECT COUNT(*) n, MAX(i.finished_at) d FROM sales_lines s LEFT JOIN imports i ON i.id=s.import_id WHERE s.org_id=? AND s.day>=? AND s.day<=?", orgId, m + "-01", last);
-      if (held && held.n > 0 && !opts.replace) throw new Error(`Sales for ${monthName(m)} are already uploaded. Only one sales report per month is kept. If this is a corrected version, tick "Replace" and upload it again.`);
+      if (held && held.n > 0 && !opts.replace) throw new Error(`Sales for ${monthName(m)} are already uploaded. Only one sales report per month is kept. If this is a corrected version, choose "${monthName(m)}, replace" in the month list on the Import page and upload it on its own.`);
       range = { from: m + "-01", to: last };
     }
     // plain-English notes on anything that will make the insights thinner (the file is still loaded)

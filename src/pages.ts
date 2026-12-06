@@ -127,13 +127,16 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
 
   // ---- imports ----
   const monthOk = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
-  const importsPage = (org: Org, res: Response, extra: { msg?: string | null; err?: string | null; month?: string | null; replace?: boolean } = {}) => {
+  const importsPage = (org: Org, res: Response, extra: { msg?: string | null; err?: string | null; month?: string | null; replace?: boolean; selected?: string | null } = {}) => {
     const list = all<{ id: number; filename: string; kind: string | null; status: string; rows_read: number; rows_loaded: number; rows_rejected: number; period_from: string | null; period_to: string | null; message: string | null; rejects: string | null; warnings: string | null; uploaded_by: string; created_at: number }>(
       "SELECT * FROM imports WHERE org_id=? ORDER BY id DESC LIMIT 60", org.id);
+    const cov2 = monthCoverage(org.id, new Date().toISOString().slice(0, 10));
+    const want = extra.selected ?? (extra.month && monthOk(extra.month) ? extra.month + (extra.replace ? "!r" : "") : null);
+    const selected = want !== null && (want === "" || cov2.optionValues.has(want)) ? want : cov2.suggest ?? "";
     const busy = list.some((i) => i.status === "queued" || i.status === "running");
     const cov = one<{ a: string | null; b: string | null }>("SELECT MIN(day) a, MAX(day) b FROM sales_lines WHERE org_id=?", org.id);
     const snaps = all<{ snap: string }>("SELECT snap FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 6", org.id).map((s) => s.snap);
-    res.render("imports", { ...common(org, "imports"), list: list.map((i) => ({ ...i, rejectList: i.rejects ? JSON.parse(i.rejects) as { row: number; reason: string }[] : [], warnList: i.warnings ? JSON.parse(i.warnings) as string[] : [] })), busy, cov, snaps, msg: extra.msg ?? null, err: extra.err ?? null, maxMb: MAX_FILE_MB, cov2: monthCoverage(org.id, new Date().toISOString().slice(0, 10)), month: extra.month && monthOk(extra.month) ? extra.month : null, monthName: monthLabel, replaceTicked: !!extra.replace });
+    res.render("imports", { ...common(org, "imports"), list: list.map((i) => ({ ...i, rejectList: i.rejects ? JSON.parse(i.rejects) as { row: number; reason: string }[] : [], warnList: i.warnings ? JSON.parse(i.warnings) as string[] : [] })), busy, cov, snaps, msg: extra.msg ?? null, err: extra.err ?? null, maxMb: MAX_FILE_MB, cov2, selected, monthName: monthLabel });
   };
   page("/imports", (org, req, res) => importsPage(org, res, { msg: req.query.msg as string | undefined, month: req.query.month as string | undefined, replace: req.query.replace === "1" }));
 
@@ -144,14 +147,16 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
       const drop = () => files.forEach((f) => fs.rm(f.path, { force: true }, () => {}));
       if (req.body?._csrf !== res.locals.auth.csrf) { drop(); return void res.status(403).send("Invalid CSRF token"); }
-      if (err) { drop(); const m = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE" ? `A file is larger than ${MAX_FILE_MB} MB. Export it as smaller date ranges and try again.` : err instanceof Error ? err.message : "Upload failed."; return void importsPage(org, res, { err: m }); }
-      if (!files.length) return void importsPage(org, res, { err: "Choose at least one .xlsx file." });
+      if (err) { drop(); const m = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE" ? `A file is larger than ${MAX_FILE_MB} MB. Export it as smaller date ranges and try again.` : err instanceof Error ? err.message : "Upload failed."; return void importsPage(org, res, { selected: typeof req.body?.target === "string" ? req.body.target : null, err: m }); }
+      if (!files.length) return void importsPage(org, res, { selected: typeof req.body?.target === "string" ? req.body.target : null, err: "Choose at least one .xlsx file." });
       const bad = files.find((f) => !looksLikeXlsx(f.path));
-      if (bad) { drop(); return void importsPage(org, res, { err: `"${bad.originalname}" isn't a real Excel (.xlsx) file.` }); }
+      if (bad) { drop(); return void importsPage(org, res, { selected: typeof req.body?.target === "string" ? req.body.target : null, err: `"${bad.originalname}" isn't a real Excel (.xlsx) file.` }); }
       const stockDate = isDate(req.body.stock_date) ? req.body.stock_date : null;
       const named = files.map((f) => ({ path: f.path, name: path.basename(Buffer.from(f.originalname, "latin1").toString("utf8")).slice(0, 200) }));
-      const expectMonth = monthOk(req.body.expect_month) ? req.body.expect_month : undefined;
-      startImport(org.id, res.locals.auth.email, named, stockDate, { strict: true, replace: req.body.replace === "1", expectMonth });
+      const tgt = /^(\d{4}-(?:0[1-9]|1[0-2]))(!r)?$/.exec(String(req.body.target ?? ""));      // "2026-10" or "2026-10!r" (replace it)
+      const expectMonth = tgt ? tgt[1] : monthOk(req.body.expect_month) ? req.body.expect_month : undefined;
+      const replace = tgt ? !!tgt[2] : req.body.replace === "1";
+      startImport(org.id, res.locals.auth.email, named, stockDate, { strict: true, replace, expectMonth });
       res.redirect(`${base(org)}/imports?msg=${encodeURIComponent(`${files.length} file${files.length > 1 ? "s" : ""} received. They are being read now. This page refreshes by itself.`)}`);
     });
   });

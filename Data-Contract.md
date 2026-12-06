@@ -16,8 +16,13 @@ drift in small ways (section 5), so columns are matched **by header name**, neve
 | **Stock report** | optional, now and then (quarterly is a good habit) | stock in hand on one date | no. Unlocks lot-level clearance, buy plan, supplier scorecards |
 
 Web uploads enforce the monthly model: a sales file must fall inside **one calendar month**; a month that is already held is
-refused unless **Replace** is ticked (and a replace swaps the whole month); at most 80 MB per file, 40 files per upload,
-600,000 rows per file. **Month calendar and backfill.** The Import page shows every month as a tile (`src/coverage.ts`): *uploaded*, *partial* (starts late or stops early, e.g. a first month that begins mid-month), *missing* (a gap after the first month held), *earlier* (before the first month: older history that can still be added), *in progress* (the current month) or *future*. A tile's **Upload / Add / Replace** link opens the upload box **targeted at that month** (`?month=YYYY-MM`, sent as `expect_month`): a file for any other month is refused with a message naming both months. Several older months can be uploaded in one go (select all the files); each is read as its own month. The page also lists what more history unlocks (tips at about 2 months, season learning at about 5, every festival seen once at 12, year on year at about 18, each festival twice at 24).
+refused unless the user chooses to replace it ("<month>, replace" in the month list; a replace swaps the whole month); at most 80 MB per file, 40 files per upload,
+600,000 rows per file. **The Import page is built around one task: which month are you uploading?** (`views/imports.ejs`, data from `src/coverage.ts`)
+- **The top card names the month** (for example "Upload your sales report for **November 2026**"): the oldest month not yet uploaded, or, for a brand-new company, the most recent complete month. If everything is up to date it says so and when the next report is due.
+- **A "This report is for" selector** sits beside the file box and is already set to that month. Its choices are grouped: *not uploaded yet* (gaps and months since the latest upload), *already uploaded, choose to replace it* (value `YYYY-MM!r`), *this month (not finished)*, *older months* (24 before the first month held), or *Detect the month from the file*. A file for any other month than the one chosen is refused with a message naming both. Replacing is a choice in this list, not a tick box.
+- **History is one slim timeline**, one segment per month (uploaded, partly, not uploaded, this month), with a one-line summary (months held, gaps, months still to upload, the next thing more history unlocks). Clicking a segment selects that month for upload or replacement. **"See every month"** opens the full month-by-month grid and the list of what more history unlocks (tips at about 2 months, season learning about 5, every festival seen once at 12, year on year about 18, each festival twice at 24).
+- **Several older months at once**: "Have several older months to add?" takes many files; each is read as its own month.
+- A **gap** is a month missing inside the history; months after the latest upload are simply *not uploaded yet*, and are counted separately so a new client is not shown a wall of red.
 
 The command-line importer (`src/importcli.ts`) is deliberately **not** strict so history can be loaded in
 bulk, including files that straddle two months.
@@ -116,7 +121,7 @@ Duplicate barcodes inside one stock file are summed.
 
 **File level** (nothing is loaded; the import shows **failed** with a plain-English message):
 not a Quanto report; sales report missing `Value`/`Taxable`; stock report missing `PURCHASE RATE`/`SALE RATE`; more than 600,000 rows;
-a sales file with more than 5% of its lines outside the main month (web); a month already held without **Replace** (web); no usable rows; stock date unknown or in the future; unreadable workbook.
+a sales file with more than 5% of its lines outside the main month (web); a month already held, unless the user chose to replace it (web); no usable rows; stock date unknown or in the future; unreadable workbook.
 
 ## 7. How a loaded file changes the data
 

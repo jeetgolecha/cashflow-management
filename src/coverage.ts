@@ -26,6 +26,12 @@ export interface Tile {
   from: string | null; to: string | null; source: string | null; uploadedOn: number | null;
 }
 
+const addMonth = (m: string, n: number) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+
+/** One choice in the upload month selector. `value` is "2026-10" (a new month) or "2026-10!r" (replace what is held). */
+export interface MonthOption { value: string; label: string }
+export interface OptionGroup { label: string; options: MonthOption[] }
+
 export function monthCoverage(orgId: number, today: string) {
   const rows = all<{ m: string; n: number; net: number; d1: string; d2: string; imp: number }>(
     `SELECT strftime('%Y-%m', day) m, COUNT(*) n, SUM(taxable) net, MIN(day) d1, MAX(day) d2, MAX(import_id) imp FROM sales_lines WHERE org_id=? GROUP BY m`, orgId);
@@ -72,6 +78,29 @@ export function monthCoverage(orgId: number, today: string) {
     { days: 730, what: "Each festival seen twice", detail: "the forecast gets noticeably more reliable" },
   ].map((u) => ({ ...u, done: span >= u.days }));
 
-  return { years, have, missing, gaps, behind, lastHeld, partial, first, span, unlocks, thisMonth, hasAny: rows.length > 0,
+  // ---- what to upload next, and the choices for the month selector ----
+  const lastComplete = addMonth(thisMonth, -1);
+  const tileOf = new Map(all_.map((t) => [t.month, t]));
+  const held = (m: string) => { const s = tileOf.get(m)?.status; return s === "uploaded" || s === "partial" || (s === "current" && (tileOf.get(m)?.lines ?? 0) > 0); };
+  const due = [...gaps, ...behind.filter((m) => m <= lastComplete)].sort();              // oldest not-yet-uploaded month first
+  const suggest = due[0] ?? (!first ? lastComplete : null);                              // null = fully up to date
+  const groups: OptionGroup[] = [];
+  const dueList = suggest ? (due.length ? due : [suggest]) : [];
+  if (dueList.length) groups.push({ label: first ? "Not uploaded yet" : "Choose the month this report is for", options: dueList.map((m) => ({ value: m, label: `${monthLabel(m)}${m === suggest ? " (next)" : gaps.includes(m) ? " (gap in your history)" : ""}` })) });
+  const heldList = all_.filter((t) => held(t.month) && t.month <= lastComplete).map((t) => t.month).sort().reverse();
+  if (heldList.length) groups.push({ label: "Already uploaded: choose to replace it", options: heldList.map((m) => ({ value: `${m}!r`, label: `${monthLabel(m)}, replace${tileOf.get(m)?.status === "partial" ? " with the full month" : ""}` })) });
+  groups.push({ label: "This month (not finished yet)", options: [{ value: held(thisMonth) ? `${thisMonth}!r` : thisMonth, label: `${monthLabel(thisMonth)}${held(thisMonth) ? ", replace" : ""}` }] });
+  const base = first ?? thisMonth;
+  const olderStart = first ? addMonth(first, -1) : addMonth(lastComplete, -1);
+  const older: MonthOption[] = [];
+  for (let i = 0, m = olderStart; i < 24; i++, m = addMonth(m, -1)) if (!held(m) && !dueList.includes(m)) older.push({ value: m, label: monthLabel(m) });
+  if (older.length) groups.push({ label: first ? `Older than ${monthLabel(base)}: add history` : "Older months", options: older });
+  const optionValues = new Set(groups.flatMap((g) => g.options.map((o) => o.value)));
+
+  const strip = all_.filter((t) => first !== null && t.month >= first && t.month <= thisMonth).map((t) => ({ month: t.month, status: t.status, label: monthLabel(t.month), lines: t.lines, net: t.net }));
+  const nextUnlock = unlocks.find((u) => !u.done) ?? null;
+  const monthsToNext = nextUnlock ? Math.max(1, Math.ceil((nextUnlock.days - span) / 30.4)) : 0;
+
+  return { suggest, groups, optionValues, strip, nextUnlock, monthsToNext, lastComplete, nextDue: addMonth(thisMonth, 0), years, have, missing, gaps, behind, lastHeld, partial, first, span, unlocks, thisMonth, hasAny: rows.length > 0,
     stock: all<{ snap: string; lots: number; cost: number }>("SELECT snap, lots, cost FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 12", orgId) };
 }

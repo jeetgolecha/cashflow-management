@@ -4,6 +4,7 @@ _Generated from `git log` by `npm run docs:gen` on every commit (the newest comm
 
 | Commit | Date | Change |
 |---|---|---|
+| `15a5a8f` | 2026-12-06 | Tolerant upload validation with warnings; calendar gaps vs not yet uploaded |
 | `c0f6256` | 2026-12-06 | Import page: month-by-month calendar and month-targeted upload |
 | `fd6fc6b` | 2026-12-06 | Buy plan downloads as a two-sheet Excel workbook; fix CSV encoding |
 | `3143749` | 2026-12-06 | Add agent steering docs and automatic documentation upkeep |

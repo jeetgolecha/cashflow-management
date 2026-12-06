@@ -1,11 +1,20 @@
 <%- include('partials/head', { title: 'Import data · ' + org.name }) %>
 <% if (busy) { %><meta http-equiv="refresh" content="4"><% } %>
+<%
+  const c = cov2;
+  const list_ = (a) => a.slice(0, 5).map(monthName).join(', ') + (a.length > 5 ? ' and ' + (a.length - 5) + ' more' : '');
+  const fmtD = (ms) => ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const chosen = selected && selected !== '' ? selected.replace('!r', '') : null;
+  const replacing = selected && selected.endsWith('!r');
+  const stripHref = (s) => base + '/imports?month=' + s.month + (s.status === 'uploaded' || s.status === 'partial' ? '&replace=1' : '') + '#upload';
+  const stripText = { uploaded: 'uploaded', partial: 'partly uploaded', missing: 'not uploaded (a gap)', current: 'in progress', earlier: 'not uploaded' };
+%>
 <section class="hero">
   <div class="wrap">
     <div class="hero-head">
       <span class="eyebrow">Monthly import</span>
       <h1>Import your Quanto data</h1>
-      <p><%= org.name %> · at the end of each month, upload that month's sales report. Every page updates.</p>
+      <p><%= org.name %> · one sales report a month keeps every page up to date.</p>
       <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
     </div>
     <%- include('partials/orgnav') %>
@@ -15,76 +24,111 @@
 <% if (msg) { %><p class="alert ok" role="status"><%= msg %></p><% } %>
 <% if (err) { %><p class="alert err" role="alert"><%= err %></p><% } %>
 
-<section class="card">
-  <span class="eyebrow dark">Your months</span><h2>What you have uploaded</h2>
-  <% const c = cov2, fmtD = (ms) => ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; %>
-  <% if (!c.hasAny) { %><p>You haven't uploaded any months yet. Start with the most recent complete month, then add older months if you have them: the more history, the better your seasons and brand tips.</p>
-  <% } else { %><p><b><%= c.have %> month<%= c.have === 1 ? '' : 's' %></b> of sales, from <b><%= monthName(c.first) %></b>.
-    <% const list = (a) => a.slice(0, 6).map(monthName).join(', ') + (a.length > 6 ? ' and ' + (a.length - 6) + ' more' : ''); %>
-    <% if (c.gaps.length) { %><span class="strong" style="color:#b02a00">Gaps in your history: <%= list(c.gaps) %>.</span> Upload <%= c.gaps.length === 1 ? 'it' : 'them' %> to close <%= c.gaps.length === 1 ? 'the gap' : 'the gaps' %>.<% } else { %>No gaps in your history.<% } %>
-    <% if (c.behind.length) { %> Latest month uploaded: <b><%= monthName(c.lastHeld) %></b>; <%= c.behind.length === 1 ? 'the next one to upload is' : c.behind.length + ' newer months are not uploaded yet, starting with' %> <b><%= monthName(c.behind[0]) %></b>.<% } %>
-    <% if (c.partial.length) { %> Partly covered: <%= c.partial.map(monthName).join(', ') %> (see below).<% } %></p>
-  <p class="muted small">Have older reports from before you joined? Add them below: each extra month improves your festival forecasts and brand tips.</p><% } %>
+<section class="card nextstep" id="upload">
+  <% if (chosen && chosen !== c.suggest) { %>
+    <span class="eyebrow dark"><%= replacing ? 'Replace a month' : 'Add a month' %></span>
+    <h2>Upload the sales report for <em><%= monthName(chosen) %></em></h2>
+    <p class="muted"><%= replacing ? 'This month is already uploaded. The new file will replace it, which is what you want for a corrected report.' : 'This month is not uploaded yet.' %> <a href="<%= base %>/imports#upload">Back to the next month due</a></p>
+  <% } else if (c.suggest) { %>
+    <span class="eyebrow dark">Next step</span>
+    <h2>Upload your sales report for <em><%= monthName(c.suggest) %></em></h2>
+    <p class="muted"><%= !c.hasAny ? 'Start with your most recent complete month. You can add older months afterwards.' : c.gaps.includes(c.suggest) ? 'This month is missing from your history.' : 'This is the next month you have not uploaded yet.' %></p>
+  <% } else { %>
+    <span class="eyebrow dark">You are up to date</span>
+    <h2>Everything is uploaded through <em><%= monthName(c.lastHeld > c.lastComplete ? c.lastComplete : c.lastHeld) %></em></h2>
+    <p class="muted">Your next report is due once <%= monthName(c.thisMonth) %> ends. You can still replace a month or add older history below.</p>
+  <% } %>
 
-  <% c.years.forEach(y => { %>
-    <h3 class="yearlabel"><%= y.year %></h3>
-    <div class="months">
-    <% y.tiles.forEach(t => { %>
-      <% if (t.status === 'future') { %><div class="tile s-future" aria-hidden="true"><b><%= t.label %></b><span class="meta">–</span></div>
-      <% } else { %>
-      <div class="tile s-<%= t.status %><%= month === t.month ? ' chosen' : '' %>">
-        <b><%= t.label %></b>
-        <% if (t.status === 'uploaded') { %><span class="st">✓ Uploaded</span><span class="meta"><%= num(t.lines) %> lines · <%= short(t.net) %></span>
-          <span class="meta" title="<%= t.source %>"><%= t.uploadedOn ? 'on ' + fmtD(t.uploadedOn) : t.source === 'sample data' ? 'sample data' : '' %></span>
-          <a class="act" href="<%= base %>/imports?month=<%= t.month %>&replace=1#upload">Replace</a>
-        <% } else if (t.status === 'partial') { %><span class="st">Partial</span><span class="meta"><%= t.from.slice(8) + '/' + t.from.slice(5, 7) %> to <%= t.to.slice(8) + '/' + t.to.slice(5, 7) %></span><span class="meta"><%= num(t.lines) %> lines</span>
-          <a class="act" href="<%= base %>/imports?month=<%= t.month %>&replace=1#upload">Replace with full month</a>
-        <% } else if (t.status === 'missing') { %><span class="st">Missing</span><span class="meta">no sales uploaded</span>
-          <a class="act" href="<%= base %>/imports?month=<%= t.month %>#upload">Upload →</a>
-        <% } else if (t.status === 'current') { %><span class="st">In progress</span><span class="meta"><%= t.lines ? 'data to ' + t.to.slice(8) + '/' + t.to.slice(5, 7) : 'due at month end' %></span>
-        <% } else { %><span class="st">Not uploaded</span>
-          <a class="act" href="<%= base %>/imports?month=<%= t.month %>#upload">Add →</a><% } %>
-      </div>
-      <% } %>
-    <% }) %>
+  <form id="up-main" method="post" action="<%= base %>/imports" enctype="multipart/form-data" class="uploadbox">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <div class="field">
+      <label for="target">This report is for</label>
+      <select id="target" name="target">
+        <option value="" <%= selected === '' ? 'selected' : '' %>>Detect the month from the file</option>
+        <% c.groups.forEach(g => { %><optgroup label="<%= g.label %>"><% g.options.forEach(o => { %><option value="<%= o.value %>" <%= selected === o.value ? 'selected' : '' %>><%= o.label %></option><% }) %></optgroup><% }) %>
+      </select>
     </div>
-  <% }) %>
-  <p class="muted small legend"><span class="dot s-uploaded"></span> uploaded <span class="dot s-partial"></span> partly covered <span class="dot s-missing"></span> missing (after your first month) <span class="dot s-earlier"></span> older months you can still add</p>
+    <div class="field grow">
+      <label for="file">Sales report from Quanto (.xlsx)</label>
+      <input id="file" type="file" name="files" accept=".xlsx" required>
+    </div>
+    <button class="primary">Upload report</button>
+  </form>
+  <p class="small muted" style="margin:10px 0 0">We check the file really is for the month you chose, and tell you if anything is missing or looks wrong. <b>One report per month, covering that month.</b></p>
 
-  <h3>What more history unlocks</h3>
-  <ul class="unlocks"><% c.unlocks.forEach(u => { %><li class="<%= u.done ? 'done' : '' %>"><span><%= u.done ? '✓' : '○' %></span> <b><%= u.what %></b> <span class="muted small">· <%= u.detail %></span></li><% }) %></ul>
-</section>
-
-<section class="grid2" id="upload">
-  <div class="card">
-    <span class="eyebrow dark">Upload</span><h2><%= month ? 'Add ' + monthName(month) : 'Add files' %></h2>
-    <form method="post" action="<%= base %>/imports" enctype="multipart/form-data" class="dropzone">
-      <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <% if (month) { %><input type="hidden" name="expect_month" value="<%= month %>">
-        <p class="alert ok small" style="margin-top:0">Uploading the sales report for <b><%= monthName(month) %></b>. A file for any other month will be turned away. <a href="<%= base %>/imports#upload">Choose a different month</a></p><% } %>
-      <p style="margin-top:0"><input type="file" name="files" accept=".xlsx" <%= month ? '' : 'multiple' %> required></p>
-      <% if (!month) { %><p class="muted small" style="margin-top:-6px">Adding several older months? Select all their files at once: each is read as its own month.</p><% } %>
-      <label class="small" style="display:block;margin-bottom:10px"><input type="checkbox" name="replace" value="1" <%= replaceTicked ? 'checked' : '' %>> <b>Replace</b> a month I already uploaded (use this for a corrected report)</label>
-      <details class="more" style="margin:0 0 14px"><summary>Uploading a stock report too?</summary>
-        <label class="small" style="display:block;margin-top:8px"><b>Stock date</b> (only if the stock file's name has no date)<br><input type="date" name="stock_date"></label></details>
-      <button class="primary">Upload and import</button>
-    </form>
-    <p class="muted small">Excel (.xlsx) only, up to <%= maxMb %> MB. <b>One sales report per month</b>, covering that one month. A report that spans two months is turned away, and so is a month already uploaded unless you tick Replace.</p>
-  </div>
-  <div class="card">
-    <span class="eyebrow dark">Every month</span><h2>What to send</h2>
-    <ol class="steps">
-      <li>In Quanto, export the <b>sales report</b> for the month that just ended, as Excel.</li>
-      <li>Upload it here. One file per month, no overlap with other months. Reading it takes a minute or two.</li>
-      <li><b>Optional:</b> a <b>stock report</b> (name it with the date, like <code>SHOP-30.11.2026.xlsx</code>) unlocks the lot-by-lot clearance list, the buy plan and supplier scorecards. Without it you still get purchase tips and clearance steps by brand.</li>
-    </ol>
-    <p class="muted small"><b>Stock reports held:</b> <%= cov2.stock.length ? cov2.stock.slice(0, 6).map(s => s.snap).join(', ') + (cov2.stock.length > 6 ? ' and ' + (cov2.stock.length - 6) + ' more' : '') : 'none yet (optional)' %>.</p>
+  <div class="more-row">
+    <details class="more"><summary>Have several older months to add?</summary>
+      <form method="post" action="<%= base %>/imports" enctype="multipart/form-data" class="uploadbox" style="margin-top:12px">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <div class="field grow"><label for="files-many">Select all the files at once. Each is read as its own month.</label>
+          <input id="files-many" type="file" name="files" accept=".xlsx" multiple required></div>
+        <button class="primary">Upload all</button>
+      </form>
+      <p class="small muted" style="margin:8px 0 0">More history improves your festival forecasts and brand tips. A month that is already uploaded is skipped unless you replace it on its own.</p>
+    </details>
+    <details class="more"><summary>Uploading a stock report?</summary>
+      <p class="small" style="margin:10px 0 6px">Choose it in the file box above like any other report; the month setting is ignored for stock. Its date comes from the file name (for example <code>SHOP-30.11.2026.xlsx</code>). If the name has no date, enter it here:</p>
+      <label class="small" for="stock_date"><b>Stock date</b></label>
+      <input id="stock_date" type="date" name="stock_date" form="up-main">
+      <p class="small muted" style="margin:6px 0 0">A stock report is optional. It unlocks the lot-by-lot clearance list, the buy plan and supplier scorecards.</p>
+    </details>
   </div>
 </section>
 
 <section class="card">
-  <span class="eyebrow dark">History</span><h2>Imports</h2>
-  <% if (!list.length) { %><p class="muted">No files have been uploaded on this page yet.<%= cov2.hasAny ? " The months above came from data loaded in bulk." : "" %></p><% } else { %>
+  <span class="eyebrow dark">Your history</span>
+  <% if (!c.hasAny) { %>
+    <h2>Nothing uploaded yet</h2>
+    <p class="muted">Upload your first report above. Reports from before you joined help too: the more history, the better your festival forecasts and brand tips.</p>
+  <% } else { %>
+    <div class="hist-head">
+      <div class="big"><b><%= c.have %></b><span>month<%= c.have === 1 ? '' : 's' %></span></div>
+      <div class="hist-text">
+        <p style="margin:0"><b><%= monthName(c.first) %></b> to <b><%= monthName(c.lastHeld) %></b>.
+          <% if (c.gaps.length) { %><span class="bad strong">Gaps: <%= list_(c.gaps) %>.</span><% } else { %>No gaps.<% } %>
+          <% if (c.behind.length) { %> <%= c.behind.length === 1 ? 'The next month' : c.behind.length + ' newer months' %> to upload: <b><%= monthName(c.behind[0]) %></b><%= c.behind.length > 1 ? ' onward' : '' %>.<% } %>
+          <% if (c.partial.length) { %> Partly covered: <%= list_(c.partial) %>.<% } %></p>
+        <p class="muted small" style="margin:4px 0 0"><%= c.nextUnlock ? 'Next unlock: ' + c.nextUnlock.what.toLowerCase() + ', in about ' + c.monthsToNext + ' more month' + (c.monthsToNext === 1 ? '' : 's') + ' of history.' : 'Everything history can unlock is unlocked.' %></p>
+      </div>
+    </div>
+    <div class="timeline" role="group" aria-label="Months uploaded">
+      <% c.strip.forEach(s => { %><a class="seg s-<%= s.status %><%= chosen === s.month ? ' chosen' : '' %>" href="<%= stripHref(s) %>" title="<%= s.label %>: <%= stripText[s.status] || s.status %><%= s.lines ? ', ' + num(s.lines) + ' lines' : '' %>" aria-label="<%= s.label %>: <%= stripText[s.status] || s.status %>"></a><% }) %>
+    </div>
+    <div class="tl-axis"><span><%= monthName(c.first) %></span><span><%= monthName(c.strip[c.strip.length - 1].month) %></span></div>
+    <p class="legend small muted"><span class="dot s-uploaded"></span> uploaded <span class="dot s-partial"></span> partly <span class="dot s-missing"></span> not uploaded <span class="dot s-current"></span> this month. Click a month to upload or replace it.</p>
+  <% } %>
+
+  <details class="more" style="margin-top:14px"><summary>See every month and what more history unlocks</summary>
+    <% c.years.forEach(y => { %>
+      <h3 class="yearlabel"><%= y.year %></h3>
+      <div class="months">
+      <% y.tiles.forEach(t => { %>
+        <% if (t.status === 'future') { %><div class="tile s-future" aria-hidden="true"><b><%= t.label %></b><span class="meta">–</span></div>
+        <% } else { %>
+        <div class="tile s-<%= t.status %><%= chosen === t.month ? ' chosen' : '' %>">
+          <b><%= t.label %></b>
+          <% if (t.status === 'uploaded') { %><span class="st">✓ Uploaded</span><span class="meta"><%= num(t.lines) %> lines · <%= short(t.net) %></span>
+            <span class="meta" title="<%= t.source %>"><%= t.uploadedOn ? 'on ' + fmtD(t.uploadedOn) : t.source === 'sample data' ? 'sample data' : '' %></span>
+            <a class="act" href="<%= base %>/imports?month=<%= t.month %>&replace=1#upload">Replace</a>
+          <% } else if (t.status === 'partial') { %><span class="st">Partial</span><span class="meta"><%= t.from.slice(8) + '/' + t.from.slice(5, 7) %> to <%= t.to.slice(8) + '/' + t.to.slice(5, 7) %></span><span class="meta"><%= num(t.lines) %> lines</span>
+            <a class="act" href="<%= base %>/imports?month=<%= t.month %>&replace=1#upload">Replace with full month</a>
+          <% } else if (t.status === 'missing') { %><span class="st">Not uploaded</span><span class="meta">no sales yet</span>
+            <a class="act" href="<%= base %>/imports?month=<%= t.month %>#upload">Upload →</a>
+          <% } else if (t.status === 'current') { %><span class="st">In progress</span><span class="meta"><%= t.lines ? 'data to ' + t.to.slice(8) + '/' + t.to.slice(5, 7) : 'due at month end' %></span>
+          <% } else { %><span class="st">Not uploaded</span><a class="act" href="<%= base %>/imports?month=<%= t.month %>#upload">Add →</a><% } %>
+        </div>
+        <% } %>
+      <% }) %>
+      </div>
+    <% }) %>
+    <h3 style="margin-top:20px">What more history unlocks</h3>
+    <ul class="unlocks"><% c.unlocks.forEach(u => { %><li class="<%= u.done ? 'done' : '' %>"><span><%= u.done ? '✓' : '○' %></span> <b><%= u.what %></b> <span class="muted small">· <%= u.detail %></span></li><% }) %></ul>
+  </details>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Recent uploads</span><h2>What we received</h2>
+  <% if (!list.length) { %><p class="muted">No files have been uploaded on this page yet.<%= c.hasAny ? " The months above came from data loaded in bulk." : "" %></p><% } else { %>
   <div class="scroll"><table>
     <thead><tr><th>File</th><th>Type</th><th>Status</th><th class="r">Rows read</th><th class="r">Loaded</th><th class="r">Skipped</th><th>Result</th></tr></thead>
     <tbody><% list.forEach(i => { %>
@@ -98,6 +142,18 @@
             <% if (i.rows_rejected > 20) { %><span class="muted small">…and <%= i.rows_rejected - 20 %> more.</span><% } %></details><% } %></td></tr>
     <% }) %></tbody></table></div>
   <% } %>
+</section>
+
+<section class="card">
+  <details class="more" style="margin:0"><summary>How the monthly routine works</summary>
+    <ol class="steps" style="margin-top:12px">
+      <li>When a month ends, export that month's <b>sales report</b> from Quanto as Excel.</li>
+      <li>Upload it here (the right month is already chosen). Reading it takes a minute or two.</li>
+      <li>That's all. Purchase tips, the season forecast, clearance steps and the overview update by themselves.</li>
+      <li><b>Optional:</b> a <b>stock report</b> now and then unlocks the lot-by-lot clearance list, the buy plan and supplier scorecards.</li>
+    </ol>
+    <p class="muted small" style="margin:6px 0 0">Excel (.xlsx) only, up to <%= maxMb %> MB per file. A report that spans two months is turned away, and a month already uploaded is only replaced if you choose to replace it.</p>
+  </details>
 </section>
 </main>
 <%- include('partials/foot') %>

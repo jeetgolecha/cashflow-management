@@ -28,7 +28,7 @@ separate `PORT` and `DB_PATH` for your own test servers.
 
 1. Sign in as an admin, **Admin → Companies → Add company**: name, city, and the **region** (Tamil Nadu, Kerala, Karnataka, or Andhra/Telangana). The region selects the festival calendar; it can be changed later on the same page.
 2. **Admin → Users → Add a user**: role *Customer user*, pick the company, give a temporary password (8+ characters) and ask them to keep it private. (There is no password reset or forced change yet: Plan.md P0.)
-3. The client signs in and uses **Import data** to upload each month's **sales report**. The page shows every month as a tile (uploaded, missing, or an older month still open); ask a new client for **as many older months as they have** and add them through the tiles (or select all the files at once). More history means better season learning and brand tips. To load their past months in one go, use the command line (it accepts any date range): 
+3. The client signs in and uses **Import data** to upload each month's **sales report**. The page opens on the month due, with a slim timeline of what is uploaded; ask a new client for **as many older months as they have** and add them with "Have several older months to add?" (select all the files at once; each is read as its own month). More history means better season learning and brand tips. To load their past months in one go, use the command line (it accepts any date range): 
    `DB_PATH=data.db node src/importcli.ts "Company name" sales-*.xlsx [stock-*.xlsx]`
 4. Check **Import data**: every file should say *done*; open "rows skipped" to see any rejected rows. Then look at **Overview**, **Purchase tips** and **Season**.
 5. Tell the client the monthly routine: at month end, export that month's sales to Excel, upload it, one file per month. A stock report now and then unlocks lot-level clearance.
@@ -75,7 +75,7 @@ The lunar festival dates are a table in `src/calendar.ts` (`DEFS`), valid to `CA
 | Import shows **"done, with notes"** | The file loaded but something makes insights thinner (a missing column, some unreadable rows) | Read the yellow notes on the Imports page; fix the export in Quanto if it matters and re-upload with Replace |
 | Import says "Not accepted" | The file is the wrong kind, lacks a needed column, or most rows are unreadable | The message names what is missing; export again from Quanto with those columns |
 | Import says "This file covers N months" | A web upload spans more than one calendar month | Export one month at a time. For bulk history use the CLI |
-| Import says "Sales for <month> are already uploaded" | One report per month is kept | Tick **Replace** if it is a corrected report |
+| Import says "Sales for <month> are already uploaded" | One report per month is kept | If it is a corrected report, pick "<month>, replace" in the "This report is for" list and upload it on its own |
 | Import says "can't tell which date it is for" | A stock file with no `d.m.yyyy` in its name | Rename it (`SHOP-30.11.2026.xlsx`) or enter the stock date on the upload form |
 | Import says "doesn't look like a Quanto report" | Wrong file, or the header row lacks `BARCODE` and `Qty` | Check the export; see Data-Contract.md |
 | "This file can't be read in its current form" | A large workbook written by a tool the streaming reader can't follow | Open it in Excel, save as `.xlsx`, upload again |
