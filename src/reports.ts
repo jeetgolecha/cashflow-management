@@ -152,7 +152,11 @@ export interface SectionPlan {
   section: string; action: "Buy" | "Hold" | "Trial only"; amount: number; units: number; reason: string;
   forecast: number; usableStock: number; targetStock: number; cover: number | null; freshFloor: number; otb: number;
   bands: Alloc[]; suppliers: Alloc[]; avoid: string[];
+  brands: BrandAlloc[]; avoidBrands: string[];
 }
+
+/** One brand's slice of a section's budget. `range` is the sale-rate range that brand sells in within this section. */
+export interface BrandAlloc { name: string; share: number; amount: number; units: number; supplier: string; range: [number, number] | null; verdict: Verdict }
 
 export const DEFAULT_COVER = 75;
 export function buyPlan(orgId: number, uplift = 0, coverDays = DEFAULT_COVER, season: (section: string) => number = () => 1) {
@@ -161,6 +165,7 @@ export function buyPlan(orgId: number, uplift = 0, coverDays = DEFAULT_COVER, se
   const history = span.salesFrom ? days(span.salesFrom, through) : 0;
   const sc = scorecards(orgId);
   const supVerdict = new Map(sc.supplier.map((s) => [s.name, s]));
+  const brandVerdict = new Map(sc.brand.map((s) => [s.name, s.verdict]));
   const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
   // how much of a new lot's value sells in its first 30 days
@@ -201,7 +206,7 @@ export function buyPlan(orgId: number, uplift = 0, coverDays = DEFAULT_COVER, se
     const cohS = coh.filter((l) => l.section === section), s = st30(cohS);
     const s30 = s.sp >= 300_000 ? clamp(s.v * 0.5 + defaultS30 * 0.5, 0.15, 0.7) : defaultS30;
     const floor = (floorShare * forecast) / s30, otb = forecast + target - usable;
-    const base = { section, forecast, usableStock: usable, targetStock: target, cover, freshFloor: floor, otb, bands: [] as Alloc[], suppliers: [] as Alloc[], avoid: [] as string[] };
+    const base = { section, forecast, usableStock: usable, targetStock: target, cover, freshFloor: floor, otb, bands: [] as Alloc[], suppliers: [] as Alloc[], avoid: [] as string[], brands: [] as BrandAlloc[], avoidBrands: [] as string[] };
     if (daily <= 0 || cohS.length < 30) {
       plans.push({ ...base, action: daily > 0 ? "Trial only" : "Hold", amount: 0, units: 0, reason: daily > 0 ? "Too little purchase history in this section to size a buy. Re-buy only what has clearly sold." : "No sales in the last 90 days." });
       continue;
@@ -239,26 +244,34 @@ export function buyPlan(orgId: number, uplift = 0, coverDays = DEFAULT_COVER, se
     });
     const ssum = sw.reduce((a, s2) => a + s2.w, 0);
     const suppliers = sw.filter((x) => x.w > 0).sort((a, b) => b.w - a.w).slice(0, 5).map((x) => ({ name: x.name, share: x.w / ssum, amount: (x.w / ssum) * amount, note: undefined as string | undefined }));
+
+    // brands: the same idea one level down. Each brand's weight is what you buy from it, tilted by how well its lots sell in this section.
+    const byBrand = new Map<string, { sp: number; st: number; units: number; lots: LotStat[]; sup: Map<string, number> }>();
+    for (const l of cohS) {
+      const r = byBrand.get(l.brand) ?? { sp: 0, st: 0, units: 0, lots: [] as LotStat[], sup: new Map<string, number>() };
+      const a = acqOf(l); r.sp += a * l.cost; r.st += Math.min(l.s60, a) * l.cost; r.units += a; r.lots.push(l); r.sup.set(l.supplier, (r.sup.get(l.supplier) ?? 0) + a * l.cost); byBrand.set(l.brand, r);
+    }
+    const brw = [...byBrand.entries()].filter(([, r]) => r.sp >= 25_000).map(([name, r]) => {
+      const st = (r.st + 30_000 * secST) / (r.sp + 30_000), v = brandVerdict.get(name) ?? "Too little data";
+      return { name, r, v, w: v === "Cut back" ? 0 : r.sp * Math.pow(clamp(st / (secST || 1), 0.5, 1.5), 2) };
+    });
+    const top = brw.filter((x) => x.w > 0).sort((a, b) => b.w - a.w).slice(0, 10), bsum2 = top.reduce((a, x) => a + x.w, 0);
+    const brands: BrandAlloc[] = top.map((x) => {
+      const amt = (x.w / bsum2) * amount, ls = [...x.r.lots].sort((a, b) => a.mrp - b.mrp), total = ls.reduce((a, l) => a + acqOf(l), 0);
+      const at = (p: number) => { let acc = 0; for (const l of ls) { acc += acqOf(l); if (acc >= p * total) return l.mrp; } return ls.at(-1)!.mrp; };
+      const tidyP = (n: number) => (n < 500 ? Math.round(n / 25) * 25 : n < 2000 ? Math.round(n / 50) * 50 : Math.round(n / 100) * 100);
+      return { name: x.name, share: x.w / bsum2, amount: amt, units: Math.round(amt / (x.r.sp / x.r.units)), supplier: [...x.r.sup.entries()].sort((a, b) => b[1] - a[1])[0][0],
+        range: x.r.units >= 15 ? [tidyP(at(0.2)), tidyP(at(0.8))] : null, verdict: x.v };
+    });
     const why = floor >= otb
       ? `Sellable stock (${fmt(usable)}) is close to the ${Math.round(targetCover)}-day target (${fmt(target)}), but ${Math.round(floorShare * 100)}% of next cycle's sales should come from new lots to keep the shelf fresh. About ${Math.round(s30 * 100)}% of a new lot sells in its first month, so that takes ${fmt(floor)}.`
       : `Next ${CYCLE_DAYS} days' sales ${fmt(forecast)} + target stock ${fmt(target)} - sellable stock ${fmt(usable)} = ${fmt(otb)}.`;
-    plans.push({ ...base, action: "Buy", amount, units: Math.round(amount / unitCost), bands, suppliers, avoid: sw.filter((x) => x.cut).map((x) => x.name).slice(0, 4), reason: why });
+    plans.push({ ...base, action: "Buy", amount, units: Math.round(amount / unitCost), bands, suppliers, avoid: sw.filter((x) => x.cut).map((x) => x.name).slice(0, 4), brands, avoidBrands: brw.filter((x) => x.v === "Cut back").map((x) => x.name).slice(0, 6), reason: why });
   }
   plans.sort((a, b) => b.amount - a.amount);
   return { asOf, through, uplift, history, monthlyBuy, total: plans.reduce((a, p) => a + p.amount, 0), plans, enough: sc.enough, defaultS30, floorShare, targetCover, typicalCover };
 }
 const fmt = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
-
-export function planCsv(plan: ReturnType<typeof buyPlan>) {
-  const esc = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows: unknown[][] = [["section", "action", "section_budget", "price_band", "band_budget", "supplier", "supplier_budget_within_section"]];
-  for (const p of plan.plans) {
-    if (p.action !== "Buy") { rows.push([p.section, p.action, 0, "", "", "", ""]); continue; }
-    for (const b of p.bands) rows.push([p.section, p.action, Math.round(p.amount), b.name, Math.round(b.amount), "", ""]);
-    for (const s of p.suppliers) rows.push([p.section, p.action, Math.round(p.amount), "", "", s.name, Math.round(s.amount)]);
-  }
-  return rows.map((r) => r.map(esc).join(",")).join("\r\n") + "\r\n";
-}
 
 /** Cheap per-company numbers for the admin list (no heavy scans). */
 export function orgSummary(orgId: number) {

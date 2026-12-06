@@ -11,7 +11,8 @@ import { all, one } from "./db.ts";
 import { applyBatch, batchCsv, batchLots, clearanceView, GST, LADDER } from "./clearance.ts";
 import { startImport } from "./importer.ts";
 import { snapshotDateFromName } from "./quanto.ts";
-import { buyPlan, DEFAULT_COVER, hasStock, overview, planCsv, scorecards } from "./reports.ts";
+import { buyPlan, DEFAULT_COVER, hasStock, overview, scorecards } from "./reports.ts";
+import { planWorkbook } from "./planbook.ts";
 import { purchaseTips, runDown } from "./tips.ts";
 import { addDays, calendarCovers, eventNote, isRegion, REGIONS } from "./calendar.ts";
 import type { Region } from "./calendar.ts";
@@ -89,12 +90,17 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
     const sn = seasonFor(org), uplift = num(req.query.adjust, 0, -80, 200) / 100, cover = num(req.query.cover, DEFAULT_COVER, 30, 180);
     res.render("buyplan", { ...common(org, "buy-plan"), plan: buyPlan(org.id, uplift, cover, (sec) => seasonRatio(sn.m, categoryOf(sec), sn.from)), seasonLabel: sn.label, adjust: Math.round(uplift * 100), cover, defaultCover: DEFAULT_COVER });
   });
-  app.get(prefix + "/buy-plan/export", requireLogin, guard, (req, res) => {
+  app.get(prefix + "/buy-plan/export", requireLogin, guard, async (req, res) => {
     const org = resolve(req, res); if (!org) return void notFound(res);
-    const sn = seasonFor(org), plan = buyPlan(org.id, num(req.query.adjust, 0, -80, 200) / 100, num(req.query.cover, DEFAULT_COVER, 30, 180), (sec) => seasonRatio(sn.m, categoryOf(sec), sn.from));
-    res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="buy-plan-${plan.through}.csv"`);
-    res.send(planCsv(plan));
+    if (!hasStock(org.id)) return void res.redirect(`${base(org)}/po-tips`);
+    const sn = seasonFor(org), adjust = num(req.query.adjust, 0, -80, 200), cover = num(req.query.cover, DEFAULT_COVER, 30, 180);
+    const season = (sec: string) => seasonRatio(sn.m, categoryOf(sec), sn.from);
+    const plan = buyPlan(org.id, adjust / 100, cover, season);
+    const tips = purchaseTips(org.id, undefined, { season: (secs) => seasonRatio(sn.m, secs.length ? categoryOf(secs[0]) : "ALL", sn.from) });
+    const book = await planWorkbook(plan, tips, { company: org.name, cover, adjust: Math.round(adjust) });
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="buy-plan-${plan.through}.xlsx"`);
+    res.send(book);
   });
 
   // ---- clearance ----

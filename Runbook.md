@@ -77,6 +77,7 @@ The lunar festival dates are a table in `src/calendar.ts` (`DEFS`), valid to `CA
 | Import says "can't tell which date it is for" | A stock file with no `d.m.yyyy` in its name | Rename it (`SHOP-30.11.2026.xlsx`) or enter the stock date on the upload form |
 | Import says "doesn't look like a Quanto report" | Wrong file, or the header row lacks `BARCODE` and `Qty` | Check the export; see Data-Contract.md |
 | "This file can't be read in its current form" | A large workbook written by a tool the streaming reader can't follow | Open it in Excel, save as `.xlsx`, upload again |
+| The rupee sign shows as `,Çπ` (or names look garbled) in Excel | An old CSV without the UTF-8 byte-order mark | Re-download the CSV from the current version; exports now start with the mark. For another tool, import as UTF-8 |
 | Pages take 2 to 7 seconds | Reports compute on each view at full history (no cache yet) | Expected for now; Plan.md P1 (cache per company) |
 | Numbers look wrong after a schema change | The schema version changed and the database was rebuilt | Restore from backup; sample data is regenerated |
 | `ExperimentalWarning: SQLite` in the log | `node:sqlite` is still flagged experimental | Harmless |

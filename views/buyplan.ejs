@@ -33,8 +33,9 @@
     <label>Target stock cover (days)<input type="number" name="cover" value="<%= cover %>" min="30" max="180" step="5"></label>
     <label>Sales adjustment (%)<input type="number" name="adjust" value="<%= adjust %>" min="-80" max="200" step="5"></label>
     <button class="primary sm">Recalculate</button>
-    <a class="btn-sm" href="<%= base %>/buy-plan/export?cover=<%= cover %>&adjust=<%= adjust %>">Download CSV</a>
+    <a class="btn-sm" href="<%= base %>/buy-plan/export?cover=<%= cover %>&adjust=<%= adjust %>">Download Excel (2 sheets)</a>
   </form>
+  <p class="muted small">The Excel file has two sheets: <b>Summary</b> (one row per section) and <b>Brand plan</b> (how each section's amount splits across brands, with a price range for each).</p>
   <p class="muted small">Sales are forecast from the last 90 days, <b>scaled for the coming season</b> using your festival calendar and what your own sales show for each season<%= seasonLabel ? ' (' + seasonLabel + ')' : '' %>. The adjustment is for anything the calendar can't know, such as a promotion or a new store.
     <%= defaultCover !== cover ? 'Default cover is ' + defaultCover + ' days.' : '' %></p>
 </section>

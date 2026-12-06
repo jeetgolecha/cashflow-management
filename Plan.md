@@ -50,6 +50,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 - Never `await` inside a write transaction (single synchronous SQLite connection); read first, then write.
 - Changing `SCHEMA_VERSION` **drops every table** on next start. Fine for sample data; never ship that to real clients (P0 below). Restarting the dev server after a schema bump also wipes any test data you added.
 - `pkill -f "node src/server.ts"` stops **every** local server, including one the user is testing. Use separate ports for test servers and restart theirs at the end.
+- **Spreadsheets for shop owners are real `.xlsx` workbooks** (several readable sheets beat one flat table); the buy plan is built in `planbook.ts`. **CSV exports must start with a UTF-8 BOM** (`\uFEFF`) or Excel garbles `₹` and Tamil/Malayalam/Telugu/Kannada names. Keep exports flat (one row per decision) so they filter and pivot. Check any new export by opening the bytes (`xxd`) and parsing with `utf-8-sig`.
 - Multipart bodies are not parsed by `express.urlencoded`; CSRF for uploads is checked in the handler.
 - Lunar festival dates must come from a source, not memory; record the source.
 - On macOS, `sed -i` needs `''`, and paths with `/` break `s/…/…/`; use Python or a different delimiter for edits.

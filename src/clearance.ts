@@ -144,5 +144,6 @@ const csvCell = (v: unknown) => {
 export function batchCsv(lots: Lot[]) {
   const head = ["barcode", "product", "brand", "size", "units", "mrp", "new_price_incl_tax", "min_price_incl_tax", "discount_pct", "age_days", "idle_days"];
   const rows = lots.map((l) => [l.barcode, l.product, l.brand, l.size ?? "", l.qty, l.mrp, l.price, l.floor, Math.round((1 - l.price / l.mrp) * 100), l.age, l.idle]);
-  return [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  // UTF-8 byte-order mark so Excel reads product and brand names (including Tamil, Malayalam, Telugu, Kannada) correctly
+  return "\uFEFF" + [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
