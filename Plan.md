@@ -72,14 +72,14 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 ### P0: before the first paying client's data is stored
 1. **Real database migrations.** Replace the drop-and-rebuild in `db.ts` with versioned, forward-only migrations that keep data. Add a backup step before migrating.
 2. **Automated tests.** There are none. Start with: `quanto.ts` parsing (dates, numbers, header drift, rejects), importer rules (one report per month, replace, stock newest-wins), clearance ladder and floors (never below cost + tax), season lift learning on synthetic data with known lifts, tenant isolation. Use Node's built-in test runner (`node --test`) with TypeScript, keep it dependency-free.
-3. **Production hardening**: `Secure` cookies behind HTTPS, a shared (persistent) login rate limiter, a real session secret/config via environment, request size limits, error pages that don't leak internals, structured logs, a health endpoint.
+3. **Production hardening**: mostly done in the December 2026 security review ([Security.md](Security.md)): `Secure` and `__Host-` cookies, CSP and HSTS, limits, error pages without internals, audit lines. Still open: a shared (persistent) login limiter if more than one process, a health endpoint.
 4. **Backups and data retention** for `data.db` (and a documented restore).
-5. **User management**: password change and reset, forced password change on first login for admin-created users, remove demo credentials from any non-dev start.
-6. **Audit log** of imports, replaces, applied clearance actions and admin changes.
+5. **User management**: password change (done, `/account`) and demo credentials removed from production (done). Still open: password reset by email, forced change on first login for admin-created users, two-factor sign-in.
+6. **Audit log** of imports, replaces, applied clearance actions and admin changes: written as `AUDIT {json}` lines to standard output (done); a database table with a viewer is still open.
 
 7b. **Deployment pack** (planned in [Deployment.md](Deployment.md), not built): no demo seed on an empty production database (it creates known-password logins), `trust proxy`, `NODE_ENV=production`, Dockerfile, health check, nightly `VACUUM INTO` backup. Measured peak memory about 560 MB on an 18-month client, so a 2 GB machine is enough for the first clients.
 7c. **Cash flow follow-ups**: ask for supplier payment terms to turn purchases into payments; add a rolling 3-month view; validate on a second client.
-7a. **Login throttle behind a proxy**: set `trust proxy` in `server.ts` (see Runbook.md section 6); today every visitor behind a proxy shares one address.
+7a. **Login throttle behind a proxy**: done as the `TRUST_PROXY` setting (Runbook.md section 6).
 
 ### P1: product depth
 7. **Cache report results** per company and invalidate on import (pages take 2–7 s at full scale; the buy plan is slowest).
@@ -117,6 +117,8 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 | The monthly routine is a sales report **plus** a month-end stock report | Sales alone cannot show buying, so a quiet-looking month can hide heavy cash outflow (Evidence 2.7: sales-only saw 78% of buying, 38% to 49% in the latest three months). Sales-only still loads as a fallback and says what is missing. |
 | Do not show a "bought" figure without a stock report | A low number would be mistaken for low buying; the page asks for the stock report instead. |
 | Stock date defaults to the end of the chosen month | The routine is a month-end report and many file names carry no date; an entered date or a date in the name still wins. |
+| Security review fixes are recorded in Security.md, and the CSRF exemption is only the two upload routes | The first version exempted every multipart request, which let another site delete a user with no token. |
+| Production never seeds demo data | The demo passwords are public; a production start must create only the admin named in the environment. |
 | Sample data through the importer | Exercises the real path and keeps the demo honest. |
 
 ## 7. Working agreement for agents

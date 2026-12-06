@@ -69,7 +69,7 @@
     <li>Lots bought before your first month of sales are left out, so the earliest months can look light.</li>
   </ul>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4" crossorigin="anonymous"></script>
 <script type="application/json" id="cf-data"><%- JSON.stringify({ rows: cf.rows.map(r => ({ m: r.month, label: r.label, bought: r.bought, cogs: r.cogs, q: r.quality })), snaps: cf.snaps }).replace(/</g, '\\u003c') %></script>
 <script src="/static/cashflow.js"></script>
 <% } %>

@@ -8,6 +8,7 @@
  */
 import fs from "node:fs";
 import ExcelJS from "exceljs";
+import { inspectXlsx } from "./zipcheck.ts";
 
 export type Kind = "sales" | "stock";
 export interface Reject { row: number; reason: string }
@@ -118,13 +119,17 @@ async function* wholeRows(path: string): AsyncGenerator<RawRow> {
   for (let i = 1; i <= ws.rowCount; i++) yield { number: i, values: ws.getRow(i).values as unknown[] };
 }
 const WHOLE_LIMIT = 25 * 1024 * 1024;
+const WHOLE_UNPACKED_LIMIT = 300_000_000;     // the whole-file reader holds everything in memory
 async function* rowsOf(path: string): AsyncGenerator<RawRow> {
+  const z = inspectXlsx(path);             // refuse zip bombs and non-workbooks before reading anything
+  if (!z.ok) throw new Error(z.why === "too-big" ? "This file is far larger than any Quanto report once opened. Export a smaller date range." : "This doesn't look like a readable Excel (.xlsx) file.");
   let got = false;
   try { for await (const r of streamRows(path)) { got = true; yield r; } return; }
   catch (e) {
     if (got) throw e;
     if (fs.statSync(path).size > WHOLE_LIMIT) throw new Error("This file can't be read in its current form. Open it in Excel, save it again as .xlsx, and upload that.");
   }
+  if (z.total > WHOLE_UNPACKED_LIMIT) throw new Error("This file can't be read in its current form. Open it in Excel, save it again as .xlsx, and upload that.");
   try { yield* wholeRows(path); } catch { throw new Error("This doesn't look like a readable Excel (.xlsx) file."); }
 }
 

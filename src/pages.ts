@@ -18,6 +18,8 @@ import { cashflow } from "./cashflow.ts";
 import { purchaseTips, runDown } from "./tips.ts";
 import { addDays, calendarCovers, eventNote, isRegion, REGIONS } from "./calendar.ts";
 import type { Region } from "./calendar.ts";
+import { audit, flash, safeEqual, takeFlash } from "./security.ts";
+import { inspectXlsx } from "./zipcheck.ts";
 import { buildModel, CATEGORY_NAMES, categoryOf, seasonRatio, upcoming, weeklyView, yearOnYear } from "./seasonality.ts";
 
 const regionOf = (org: Org): Region => (isRegion(org.region) ? org.region : "TN");
@@ -34,20 +36,20 @@ export interface Org { id: number; name: string; city: string | null; region: st
 type Resolve = (req: Request, res: Response) => Org | undefined;
 type Guard = (req: Request, res: Response, next: NextFunction) => void;
 
-const UPLOAD_DIR = path.join(os.tmpdir(), "cashflow-uploads");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-const MAX_FILE_MB = 80;
+// A private folder per process (mode 0700): uploads are other people's company data and must not be readable by other users of the machine.
+const UPLOAD_DIR = process.env.UPLOAD_DIR ? (fs.mkdirSync(process.env.UPLOAD_DIR, { recursive: true, mode: 0o700 }), process.env.UPLOAD_DIR) : fs.mkdtempSync(path.join(os.tmpdir(), "cashflow-uploads-"));
+const MAX_FILE_MB = 80, MAX_REQUEST_MB = 800, MAX_PENDING_IMPORTS = 60;
 const upload = multer({
   dest: UPLOAD_DIR,
   limits: { fileSize: MAX_FILE_MB * 1024 * 1024, files: 40, fields: 10 },
   fileFilter: (_req, file, cb) => (/\.xlsx$/i.test(file.originalname) ? cb(null, true) : cb(new Error(`"${file.originalname}" isn't an .xlsx file. In Quanto, export the report to Excel (.xlsx).`))),
 });
 
-/** xlsx files are zip archives; anything else with an .xlsx name is not what it claims to be. */
-function looksLikeXlsx(file: string) {
-  const fd = fs.openSync(file, "r"); const b = Buffer.alloc(4);
-  try { fs.readSync(fd, b, 0, 4, 0); } finally { fs.closeSync(fd); }
-  return b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
+/** An .xlsx is a zip with a workbook inside. Refuses other files with that name, and archives that would inflate to an unreasonable size. */
+function xlsxProblem(file: string, name: string): string | null {
+  const v = inspectXlsx(file);
+  if (v.ok) return null;
+  return v.why === "too-big" ? `"${name}" is far larger than any Quanto report once opened. Export a smaller date range.` : `"${name}" isn't a real Excel (.xlsx) file.`;
 }
 
 const num = (v: unknown, d: number, lo: number, hi: number) => { const n = Number(v); return Number.isFinite(n) && v !== "" && v != null ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -108,9 +110,9 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
   });
 
   // ---- clearance ----
-  page("/clearance", (org, req, res) => {
+  page("/clearance", (org, _req, res) => {
     if (!hasStock(org.id)) return void res.render("clearance-steps", { ...common(org, "clearance"), r: runDown(org.id), ladder: LADDER });
-    res.render("clearance", { ...common(org, "clearance"), v: clearanceView(org.id), ladder: LADDER, gst: GST, msg: req.query.msg ?? null });
+    res.render("clearance", { ...common(org, "clearance"), v: clearanceView(org.id), ladder: LADDER, gst: GST, msg: takeFlash(res).msg });
   });
   app.get(prefix + "/clearance/export", requireLogin, guard, (req, res) => {
     const org = resolve(req, res); if (!org) return void notFound(res);
@@ -125,12 +127,14 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
     const org = resolve(req, res); if (!org) return void notFound(res);
     const r = applyBatch(org.id, String(req.body.key ?? ""), res.locals.auth.email);
     const msg = r ? `Recorded: ${r.lots} lots moved up the ladder. Export the CSV to reprice them in your billing software.` : "That batch is no longer open. It may already have been applied.";
-    res.redirect(`${base(org)}/clearance?msg=${encodeURIComponent(msg)}`);
+    audit("clearance_applied", req, { org: org.id, by: res.locals.auth.email, lots: r?.lots ?? 0 });
+    flash(res, "msg", msg); res.redirect(`${base(org)}/clearance`);
   });
 
   // ---- imports ----
   const monthOk = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
-  const importsPage = (org: Org, res: Response, extra: { msg?: string | null; err?: string | null; month?: string | null; replace?: boolean; selected?: string | null } = {}) => {
+  const importsPage = (org: Org, res: Response, extra0: { msg?: string | null; err?: string | null; month?: string | null; replace?: boolean; selected?: string | null } = {}) => {
+    const f = takeFlash(res), extra = { ...extra0, msg: extra0.msg ?? f.msg, err: extra0.err ?? f.err };
     const list = all<{ id: number; filename: string; kind: string | null; status: string; rows_read: number; rows_loaded: number; rows_rejected: number; period_from: string | null; period_to: string | null; message: string | null; rejects: string | null; warnings: string | null; uploaded_by: string; created_at: number }>(
       "SELECT * FROM imports WHERE org_id=? ORDER BY id DESC LIMIT 60", org.id);
     const cov2 = monthCoverage(org.id, new Date().toISOString().slice(0, 10));
@@ -141,19 +145,21 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
     const snaps = all<{ snap: string }>("SELECT snap FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 6", org.id).map((s) => s.snap);
     res.render("imports", { ...common(org, "imports"), list: list.map((i) => ({ ...i, rejectList: i.rejects ? JSON.parse(i.rejects) as { row: number; reason: string }[] : [], warnList: i.warnings ? JSON.parse(i.warnings) as string[] : [] })), busy, cov, snaps, msg: extra.msg ?? null, err: extra.err ?? null, maxMb: MAX_FILE_MB, cov2, selected, monthName: monthLabel });
   };
-  page("/imports", (org, req, res) => importsPage(org, res, { msg: req.query.msg as string | undefined, month: req.query.month as string | undefined, replace: req.query.replace === "1" }));
+  page("/imports", (org, req, res) => importsPage(org, res, { month: req.query.month as string | undefined, replace: req.query.replace === "1" }));
 
   app.post(prefix + "/imports", requireLogin, guard, (req, res) => {
     const org = resolve(req, res); if (!org) return void notFound(res);
+    // Refuse oversized requests before reading them, and a runaway backlog of queued imports.
+    if (Number(req.headers["content-length"] ?? 0) > MAX_REQUEST_MB * 1024 * 1024) return void res.status(413).render("error", { message: `That upload is larger than ${MAX_REQUEST_MB} MB in total. Upload fewer files at a time.` });
+    if ((one<{ n: number }>("SELECT COUNT(*) n FROM imports WHERE org_id=? AND status IN ('queued','running')", org.id)?.n ?? 0) >= MAX_PENDING_IMPORTS) return void res.status(429).render("error", { message: "Many files are still being read. Wait for them to finish, then upload more." });
     // The global CSRF check can't read a multipart body, so it is checked here once the form has been parsed.
     upload.array("files", 40)(req, res, (err?: unknown) => {
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
       const drop = () => files.forEach((f) => fs.rm(f.path, { force: true }, () => {}));
-      if (req.body?._csrf !== res.locals.auth.csrf) { drop(); return void res.status(403).send("Invalid CSRF token"); }
+      if (!safeEqual(req.body?._csrf, res.locals.auth.csrf)) { drop(); audit("csrf_rejected", req, { path: req.path, user: res.locals.auth.email }); return void res.status(403).render("error", { message: "That form has expired. Go back, reload the page and try again." }); }
       if (err) { drop(); const m = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE" ? `A file is larger than ${MAX_FILE_MB} MB. Export it as smaller date ranges and try again.` : err instanceof Error ? err.message : "Upload failed."; return void importsPage(org, res, { selected: typeof req.body?.target === "string" ? req.body.target : null, err: m }); }
       if (!files.length) return void importsPage(org, res, { selected: typeof req.body?.target === "string" ? req.body.target : null, err: "Choose at least one .xlsx file." });
-      const bad = files.find((f) => !looksLikeXlsx(f.path));
-      if (bad) { drop(); return void importsPage(org, res, { selected: typeof req.body?.target === "string" ? req.body.target : null, err: `"${bad.originalname}" isn't a real Excel (.xlsx) file.` }); }
+      for (const f of files) { const why = xlsxProblem(f.path, path.basename(Buffer.from(f.originalname, "latin1").toString("utf8")).slice(0, 80)); if (why) { drop(); return void importsPage(org, res, { selected: typeof req.body?.target === "string" ? req.body.target : null, err: why }); } }
       const stockDate = isDate(req.body.stock_date) ? req.body.stock_date : null;
       const named = files.map((f) => ({ path: f.path, name: path.basename(Buffer.from(f.originalname, "latin1").toString("utf8")).slice(0, 200) }));
       const tgt = /^(\d{4}-(?:0[1-9]|1[0-2]))(!r)?$/.exec(String(req.body.target ?? ""));      // "2026-10" or "2026-10!r" (replace it)
@@ -163,7 +169,9 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
       const monthEnd = expectMonth ? new Date(Date.UTC(+expectMonth.slice(0, 4), +expectMonth.slice(5), 0)).toISOString().slice(0, 10) : null;
       const stockDefault = monthEnd ? (monthEnd > today ? today : monthEnd) : undefined;
       startImport(org.id, res.locals.auth.email, named, stockDate, { strict: true, replace, expectMonth, stockDefault });
-      res.redirect(`${base(org)}/imports?msg=${encodeURIComponent(`${files.length} file${files.length > 1 ? "s" : ""} received. They are being read now. This page refreshes by itself.`)}`);
+      audit("upload", req, { org: org.id, by: res.locals.auth.email, files: files.length, target: String(req.body.target ?? "") });
+      flash(res, "msg", `${files.length} file${files.length > 1 ? "s" : ""} received. They are being read now. This page refreshes by itself.`);
+      res.redirect(`${base(org)}/imports`);
     });
   });
 }

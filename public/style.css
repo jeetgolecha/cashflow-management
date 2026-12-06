@@ -244,3 +244,7 @@ tr.rowwarn td { background: #fff6f2; }
 .dot.stock { background: var(--ink); }
 .uploadbox.stacked .field { width: 100%; min-width: 0; } .uploadbox select { max-width: 100%; min-width: 0; width: 100%; } .uploadbox.stacked .slots { min-width: 0; }
 @media (min-width: 761px) { .uploadbox.stacked .field { max-width: 420px; } }
+
+/* account page */
+.stackform { display: flex; flex-direction: column; gap: 14px; max-width: 420px; }
+.stackform label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); }

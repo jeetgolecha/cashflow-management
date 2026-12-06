@@ -157,6 +157,7 @@ export function seedIfEmpty() {
 }
 
 if (process.argv[1]?.endsWith("seed.ts")) {
+  if (process.env.NODE_ENV === "production") { console.error("Refusing to seed or reset sample data in production."); process.exit(1); }
   if (process.argv.includes("--reset")) resetDb();
   console.log(seedIfEmpty() ? "Seeded sample data." : "Data already present (use --reset to rebuild).");
   console.log("Demo logins:");

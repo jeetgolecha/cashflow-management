@@ -55,7 +55,7 @@
         <td class="r"><%= b.atFloor %></td>
         <td class="actions">
           <a class="btn-sm" href="<%= base %>/clearance/export?key=<%= encodeURIComponent(b.key) %>">CSV</a>
-          <form method="post" action="<%= base %>/clearance/apply" onsubmit="return confirm('Record this action for <%= b.lots %> lots? You will reprice them in your billing software using the CSV.')">
+          <form method="post" action="<%= base %>/clearance/apply" data-confirm="Record this action for <%= b.lots %> lots? You will reprice them in your billing software using the CSV.">
             <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="key" value="<%= b.key %>"><button class="primary sm">Apply</button></form>
         </td>
       </tr>

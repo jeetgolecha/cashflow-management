@@ -63,6 +63,9 @@ The lunar festival dates are a table in `src/calendar.ts` (`DEFS`), valid to `CA
 
 ## 6. Deploying (single machine)
 
+**Settings** (details and why in [Security.md](Security.md) section 5): `NODE_ENV=production`; `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the very first start only (the server refuses to start an empty production database without them, and never creates demo users); `TRUST_PROXY=1` behind a tunnel or reverse proxy; `DB_PATH` on a backed-up volume.
+Security events appear in the process output as `AUDIT {...}` lines (logins, failures, uploads, admin changes): keep them.
+
 The full plan (host choice, cost, must-fixes, compressed backups, scaling) is in [Deployment.md](Deployment.md). In short:
 
 - One process, one SQLite file: run it under a process manager, behind an HTTPS reverse proxy, with `NODE_ENV=production`.
@@ -87,6 +90,9 @@ The full plan (host choice, cost, must-fixes, compressed backups, scaling) is in
 | Pages take 2 to 7 seconds | Reports compute on each view at full history (no cache yet) | Expected for now; Plan.md P1 (cache per company) |
 | Numbers look wrong after a schema change | The schema version changed and the database was rebuilt | Restore from backup; sample data is regenerated |
 | `ExperimentalWarning: SQLite` in the log | `node:sqlite` is still flagged experimental | Harmless |
+| "Too many attempts" at sign-in | Eight wrong passwords for one account, or twenty from one address, in 15 minutes | Wait 15 minutes, or restart the process to clear the counters. Behind a proxy make sure `TRUST_PROXY=1` is set, or everyone shares one address |
+| "That form has expired" | The page was open while the session ended, or a form was sent from another site | Reload the page and try again |
+| A forgotten password | There is no email reset yet | An admin adds the person again under a new email, or removes and re-adds the user |
 | Port already in use | Another copy is running | Use another `PORT`, or stop the other copy |
 | Commit blocked by the docs hook | A document is stale or missing from the commit | Read the message; run `npm run docs:gen`; update the named document (CLAUDE.md section 4) |
 | `git commit` hook not running | `core.hooksPath` not set | `npm install` or `git config core.hooksPath .githooks` |

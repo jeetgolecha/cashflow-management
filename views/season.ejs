@@ -83,7 +83,7 @@
   <table><tbody><% yoy.bands.forEach(b => { %><tr><td><%= b.name %></td><td class="r"><%= Math.round(b.shareThen * 100) %>% → <%= Math.round(b.shareNow * 100) %>% of sales</td><td class="r muted small"><%= (b.growth >= 0 ? '+' : '') + Math.round(b.growth * 100) %>%</td></tr><% }) %></tbody></table>
   <% } %>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4" crossorigin="anonymous"></script>
 <script type="application/json" id="season-data"><%- JSON.stringify(weekly).replace(/</g, '\\u003c') %></script>
 <script src="/static/season.js"></script>
 <% } %>

@@ -15,6 +15,7 @@ what to buy (only items that are moving), and which brands earn their shelf spac
 | [Domain.md](Domain.md) | textile retail and South Indian calendar terms; how to word advice |
 | [Evidence.md](Evidence.md) | what was tested, what held up, what failed, how to re-run |
 | [Runbook.md](Runbook.md) | run, onboard a client, back up, refresh the calendar, troubleshoot |
+| [Security.md](Security.md) | security review: findings, fixes, what is still open, production settings, how to re-test |
 | [Deployment.md](Deployment.md) | cheapest way to host it, what must be fixed first, backups and compression, how it scales (not built yet) |
 | [CHANGELOG.md](CHANGELOG.md) | generated from git history |
 

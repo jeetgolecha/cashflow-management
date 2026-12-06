@@ -43,18 +43,16 @@ Avoid a managed database (RDS, Cloud SQL) for now: it is where cost jumps, and t
 
 ## 2. Must be done before anyone outside your own machine uses it
 
-1. **No demo users in production.** An empty database currently seeds sample companies and logins with known passwords
-   (`admin@demo.test` and the others; `seedIfEmpty` in `seed.ts`). Production must skip the seed and offer a first-admin setup instead.
-2. **`NODE_ENV=production`** so session cookies are `Secure`.
-3. **`app.set("trust proxy", 1)`** in `server.ts`, otherwise every visitor behind the tunnel shares one address and ten failed logins
-   from anyone lock everyone out for 15 minutes (Runbook.md section 6).
+1. **No demo users in production.** *Done* ([Security.md](Security.md)): with `NODE_ENV=production` nothing is seeded, and the first admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` (set them for the first start only).
+2. **`NODE_ENV=production`** so session cookies are `__Host-` and `Secure` and HSTS is sent. *Setting only.*
+3. **`TRUST_PROXY=1`** behind the tunnel, otherwise every visitor shares one address for the login limiter. *Done as a setting.*
 4. **A Dockerfile**: Node 22.18 or newer (or 24), `npm ci --omit=dev`, run `node src/server.ts` (types are stripped natively, no build
    step), with `DB_PATH` on the mounted volume.
 5. **A health-check route** (a cheap `SELECT 1`) for the process manager and the tunnel.
 6. **Backups** (section 3).
 7. **Real database migrations.** Today any schema change drops and rebuilds every table (`SCHEMA_VERSION`; Plan.md P0 1). A deploy that
    changes the schema would delete client data. Do not store a real client's data until this is done.
-8. **Set a real session/config secret via the environment** and remove demo credentials from the start-up log (Plan.md P0 3 and 5).
+8. Sessions are random tokens stored hashed in the database, so there is no signing secret to configure. Demo credentials are not printed in production.
 
 ## 3. Backups, and compression
 

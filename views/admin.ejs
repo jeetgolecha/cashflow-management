@@ -37,7 +37,7 @@
     <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Company</th><th></th></tr></thead>
     <tbody><% users.forEach(u => { %>
       <tr><td><%= u.name %></td><td><%= u.email %></td><td><span class="tag role-<%= u.role %>"><%= u.role %></span></td><td><%= u.org_name || '—' %></td>
-        <td><% if (u.id !== auth.id) { %><form method="post" action="/admin/users/<%= u.id %>/delete" onsubmit="return confirm('Remove <%= u.email %>?')">
+        <td><% if (u.id !== auth.id) { %><form method="post" action="/admin/users/<%= u.id %>/delete" data-confirm="Remove <%= u.email %>?">
           <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link danger">Remove</button></form><% } %></td></tr>
     <% }) %></tbody></table></div>
   <h3>Add a user</h3>
@@ -45,7 +45,7 @@
     <input type="hidden" name="_csrf" value="<%= csrf %>">
     <input name="name" placeholder="Full name" required>
     <input type="email" name="email" placeholder="Email" required>
-    <input type="password" name="password" placeholder="Temporary password (8+)" minlength="8" required autocomplete="new-password">
+    <input type="password" name="password" placeholder="Temporary password (10+)" minlength="10" maxlength="72" required autocomplete="new-password">
     <select name="role"><option value="user">Customer user</option><option value="admin">Admin</option></select>
     <select name="org_id"><% orgs.forEach(o => { %><option value="<%= o.id %>"><%= o.name %></option><% }) %></select>
     <button class="primary">Create user</button>

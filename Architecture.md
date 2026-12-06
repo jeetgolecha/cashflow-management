@@ -156,12 +156,17 @@ Quanto has **no purchase register**, so what was **bought** is rebuilt from the 
 
 ## 9. Security and multi-tenancy
 
-- **Tenant isolation**: a customer's company comes **from the session, never the URL**. Admin routes take it from the URL under `/admin/orgs/:id`, behind `requireAdmin`. Customer-only pages redirect admins. Checked by cross-tenant requests in testing.
-- **Sessions**: random 32-byte token in an `HttpOnly; SameSite=Lax` cookie (`Secure` when `NODE_ENV=production`); the database stores only its SHA-256; 8-hour expiry.
-- **CSRF**: a per-session token on every authenticated POST. Multipart uploads are exempt from the global check (the body is not parsed yet) and **checked inside the upload handler after parsing**.
-- **Login**: bcrypt; a dummy hash is compared when the email is unknown (no timing leak); a small **in-memory** attempt limiter.
-- **Output**: EJS escapes by default. CSV exports prefix cells that start with `= + - @` to stop spreadsheet formula injection. Security headers set in `server.ts`.
-- **Uploads**: extension filter, zip magic bytes, size and file-count limits, a row cap (600,000), temp files deleted after import.
+Full review, findings and how to re-test: [Security.md](Security.md). Code: `src/security.ts` (headers, cookies, password rules, throttle, one-time messages, audit), `src/zipcheck.ts` (upload inspection), `src/server.ts`.
+
+- **Tenant isolation**: a customer's company comes **from the session, never the URL**. Admin routes take it from the URL under `/admin/orgs/:id`, behind `requireAdmin`. Customer-only pages redirect admins. Every query is scoped by `org_id` and parameterised. Checked by cross-tenant requests in testing.
+- **Sessions**: random 32-byte token in an `HttpOnly; SameSite=Lax` cookie (`__Host-sid` and `Secure` when `NODE_ENV=production`); the database stores only its SHA-256; 8-hour expiry; at most 10 per user; a password change signs out the user's other sessions.
+- **CSRF**: a per-session token (compared in constant time) on every authenticated POST. **Only the two upload routes are exempt** (their body is not parsed yet) and their handler checks the token after parsing. Do not exempt multipart in general.
+- **Login**: bcrypt cost 12 (older hashes upgrade on login); a dummy hash is compared when the email is unknown; failures limited per address (20) and per account (8) per 15 minutes in a bounded in-memory map. Passwords: 10 to 72 characters, no common or email-derived passwords. Users change their own password on `/account`.
+- **First start**: development seeds sample companies and demo logins; **production never does** and creates the first admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+- **Headers**: Content-Security-Policy (this server plus the font and Chart.js hosts; no inline scripts, which is why confirmations use `data-confirm` handled in `public/ui.js`), HSTS in production, `no-store` on company pages, frame and cross-origin protections. Chart.js carries a Subresource Integrity hash.
+- **Output**: EJS escapes by default; never print user text with `<%-`. CSV exports prefix cells that start with `= + - @`. One-time messages are held on the server per session (`flash`), never read from the URL.
+- **Uploads**: `.xlsx` only; `zipcheck.ts` requires a real workbook and refuses archives that would inflate beyond 1.2 GB (300 MB for the in-memory reader); size (80 MB each), file-count (40), request-size (800 MB) and queue (60 per company) limits; a row cap (600,000); a private `0700` staging folder; temp files deleted after import.
+- **Errors and logs**: no stack traces to visitors; a final error handler logs them. Security events are written as `AUDIT {json}` lines to standard output.
 - **Client data never goes in the repository.** Real exports live outside it. Sample data is generated.
 
 ## 10. Evidence behind the design
@@ -217,9 +222,11 @@ These blocks are rewritten from the code on every commit by `scripts/docs.ts` (s
 | `src/quanto.ts` | Reads the two Quanto exports a client sends us each month: |
 | `src/reports.ts` | Reports built from imported Quanto data: overview, supplier/brand/section scorecards, and next-cycle buy plan. |
 | `src/seasonality.ts` | Seasonality engine. |
+| `src/security.ts` | Security helpers kept in one place so they can be read and tested together: headers, cookies, password rules, |
 | `src/seed.ts` | Demo data. Generated purchase lots and their sales are loaded through the SAME functions the Quanto importer uses, |
 | `src/server.ts` |  |
 | `src/tips.ts` | Purchase tips and clearance steps that need ONLY the monthly sales reports (no stock report). |
+| `src/zipcheck.ts` | Looks inside an .xlsx (a zip archive) WITHOUT unpacking it, to refuse files that are not workbooks or that would expand |
 <!-- END GENERATED:modules -->
 
 ### Routes
@@ -244,6 +251,8 @@ Company pages are mounted twice: for a customer at the path shown, and for an ad
 | GET | `/login` | src/server.ts |
 | POST | `/login` | src/server.ts |
 | POST | `/logout` | src/server.ts |
+| GET | `/account` | src/server.ts |
+| POST | `/account/password` | src/server.ts |
 | GET | `/admin` | src/server.ts |
 | POST | `/admin/orgs` | src/server.ts |
 | POST | `/admin/orgs/:id/region` | src/server.ts |

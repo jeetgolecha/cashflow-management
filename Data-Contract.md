@@ -119,7 +119,7 @@ Duplicate barcodes inside one stock file are summed.
 - Numbers may arrive as text with commas or a currency sign (`"1,234.50"`); a trailing `%` is stripped.
 - A stray sales row now and then has no barcode or an impossible date (for example 32-13-2026): rejected with a reason, never silently dropped.
 - Some files are written by a different Excel library, with the zip entries in an order the streaming reader can't follow. The parser falls back to loading the whole workbook (up to 25 MB); above that the user is asked to re-save the file in Excel.
-- Files whose extension is `.xlsx` but are not zip archives are refused before any parsing.
+- Files whose extension is `.xlsx` but are not zip archives, are zips without a workbook inside, or would inflate to more than 1.2 GB (a zip bomb; `zipcheck.ts`) are refused before any parsing.
 
 ## 6. What is rejected, and what the user sees
 
