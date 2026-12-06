@@ -15,6 +15,7 @@ and seasons. **Read the documents below before changing anything.** They record 
 | [Domain.md](Domain.md) | textile and South Indian retail terms, festival calendar meaning, how to word advice | before changing any recommendation or page text |
 | [Evidence.md](Evidence.md) | what was tested, what held up, what failed, how to re-run | before changing an engine or adding a signal |
 | [Runbook.md](Runbook.md) | run, import, back up, onboard a client, refresh the calendar, troubleshoot | when operating or deploying |
+| [Deployment.md](Deployment.md) | hosting plan and cost, production must-fixes, compressed backups, scaling steps | before deploying or changing production behaviour |
 | [CHANGELOG.md](CHANGELOG.md) | generated history of commits | for context only; never edit |
 
 ## 2. The rules that matter most (full list in Plan.md section 2)

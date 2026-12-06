@@ -4,6 +4,7 @@ _Generated from `git log` by `npm run docs:gen` on every commit (the newest comm
 
 | Commit | Date | Change |
 |---|---|---|
+| `85d07ca` | 2026-12-06 | Monthly pair: sales + month-end stock, Cash flow page rebuilding purchases, stock-aware tips and buy plan |
 | `f012a2a` | 2026-12-06 | Redesign the Import page around one task: which month are you uploading |
 | `15a5a8f` | 2026-12-06 | Tolerant upload validation with warnings; calendar gaps vs not yet uploaded |
 | `c0f6256` | 2026-12-06 | Import page: month-by-month calendar and month-targeted upload |

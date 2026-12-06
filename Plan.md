@@ -77,7 +77,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 5. **User management**: password change and reset, forced password change on first login for admin-created users, remove demo credentials from any non-dev start.
 6. **Audit log** of imports, replaces, applied clearance actions and admin changes.
 
-7b. **Deployment pack** (recommended, not built): no demo seed on an empty production database (it creates known-password logins), `trust proxy`, `NODE_ENV=production`, Dockerfile, health check, nightly `VACUUM INTO` backup. Measured peak memory about 560 MB on an 18-month client, so a 2 GB machine is enough for the first clients.
+7b. **Deployment pack** (planned in [Deployment.md](Deployment.md), not built): no demo seed on an empty production database (it creates known-password logins), `trust proxy`, `NODE_ENV=production`, Dockerfile, health check, nightly `VACUUM INTO` backup. Measured peak memory about 560 MB on an 18-month client, so a 2 GB machine is enough for the first clients.
 7c. **Cash flow follow-ups**: ask for supplier payment terms to turn purchases into payments; add a rolling 3-month view; validate on a second client.
 7a. **Login throttle behind a proxy**: set `trust proxy` in `server.ts` (see Runbook.md section 6); today every visitor behind a proxy shares one address.
 

@@ -63,6 +63,8 @@ The lunar festival dates are a table in `src/calendar.ts` (`DEFS`), valid to `CA
 
 ## 6. Deploying (single machine)
 
+The full plan (host choice, cost, must-fixes, compressed backups, scaling) is in [Deployment.md](Deployment.md). In short:
+
 - One process, one SQLite file: run it under a process manager, behind an HTTPS reverse proxy, with `NODE_ENV=production`.
 - **Known gap: the login throttle uses the connecting address, and the app does not set `trust proxy`.** Behind a proxy every visitor looks like the same address, so ten failed logins from anyone lock everyone out for 15 minutes. Set `app.set("trust proxy", 1)` in `server.ts` (and test) before putting it behind a proxy.
 - The login throttle and session list live in the process/database, which is fine for one process; scale-out needs shared storage first.

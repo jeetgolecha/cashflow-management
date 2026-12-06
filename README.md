@@ -15,6 +15,7 @@ what to buy (only items that are moving), and which brands earn their shelf spac
 | [Domain.md](Domain.md) | textile retail and South Indian calendar terms; how to word advice |
 | [Evidence.md](Evidence.md) | what was tested, what held up, what failed, how to re-run |
 | [Runbook.md](Runbook.md) | run, onboard a client, back up, refresh the calendar, troubleshoot |
+| [Deployment.md](Deployment.md) | cheapest way to host it, what must be fixed first, backups and compression, how it scales (not built yet) |
 | [CHANGELOG.md](CHANGELOG.md) | generated from git history |
 
 A git hook (installed by `npm install`) regenerates the generated parts of the docs on every commit and blocks commits that leave
