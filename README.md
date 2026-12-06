@@ -3,7 +3,7 @@
 Inventory cash-flow dashboard for textile retail: shows where cash is trapped in dead/excess stock,
 what to buy (only items that are moving), and which brands earn their shelf space.
 
-**Working on this code? Read [Architecture.md](Architecture.md) (what and why) and [Plan.md](Plan.md) (rules, how to verify, roadmap) first.**
+**Working on this code? Read [Architecture.md](Architecture.md) (what and why) [DB-Schema.md](DB-Schema.md) (database design) and [Plan.md](Plan.md) (rules, how to verify, roadmap) first.**
 
 TypeScript on Node 22.18+ (runs `.ts` directly, no build step). Express + EJS + built-in `node:sqlite`.
 

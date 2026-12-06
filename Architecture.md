@@ -80,6 +80,8 @@ Layering rule: `quanto.ts` and `calendar.ts` touch no database. Reports compute 
 
 ## 5. Data model
 
+The full design (every column, write paths, invariants, indexes, known weaknesses) is in **[DB-Schema.md](DB-Schema.md)**; this section is the summary.
+
 All tables hold `org_id`. **Every query is scoped by `org_id`.**
 
 - `orgs` (`region`: `TN | KL | KA | AP_TS`, selects the festival calendar), `users` (`role`: `admin` has `org_id` NULL, `user` belongs to one org), `sessions` (token stored as SHA-256 hash, plus a per-session CSRF token).

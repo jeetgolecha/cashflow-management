@@ -1,6 +1,6 @@
 # Plan
 
-For anyone, human or agent, who picks this project up. **Read [Architecture.md](Architecture.md) first.** This file says what
+For anyone, human or agent, who picks this project up. **Read [Architecture.md](Architecture.md) first, and [DB-Schema.md](DB-Schema.md) before touching the database.** This file says what
 must not be broken, how to work here, what is done, and what to do next, in priority order.
 
 ## 1. North star
@@ -43,7 +43,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 5. If you touched a report or engine, test on **real-scale data** (hundreds of thousands of lines), not just the sample, for both correctness and speed.
 6. Look at the page in a browser at desktop and phone width (no horizontal scroll; no clipped text).
 7. If the change makes a claim about predictive value, back it with a walk-forward test and record the result in Architecture §10.
-8. Update `README.md`, `Architecture.md` (and this file) if behaviour or a decision changed.
+8. Update `README.md`, `Architecture.md`, `DB-Schema.md` (and this file) if behaviour, the schema or a decision changed.
 
 **Pitfalls already hit (don't repeat):**
 - A per-row correlated subquery over `sales_lines` took minutes. Use one grouped query and join in JS.
