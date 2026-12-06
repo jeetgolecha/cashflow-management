@@ -1,0 +1,95 @@
+<%- include('partials/head', { title: 'Clearance · ' + org.name }) %>
+<%
+  const k = v.kpi, c = v.counts;
+  const stageName = { t1: 'Tier 1', t2: 'Tier 2', t3: 'Tier 3' };
+  const stageAction = { t1: 'Mark down', t2: 'Deeper markdown', t3: 'Bundle, return or sell in bulk' };
+  const pct = (n) => Math.round(n * 100) + '%';
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Clearance plan</span>
+      <h1><%= org.name %></h1>
+      <p>Stock that has stopped moving, with a price that never drops below what it cost you.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a> · <a href="<%= base %>">Dashboard</a></span>
+      <% } else { %><span class="adminbar"><a href="/">← Dashboard</a></span><% } %>
+    </div>
+    <div class="kpis">
+      <div class="kpi bad"><span>Stuck stock ready to clear</span><b><%= money(k.pool) %></b><small><%= num(k.units) %> units at cost</small></div>
+      <div class="kpi"><span>Cash if it sells at suggested prices</span><b><%= money(k.cash) %></b><small><%= k.poolPriced ? Math.round(k.cash / k.poolPriced * 100) : 0 %>% of cost (Tier 1 and 2)</small></div>
+      <div class="kpi"><span>Lots held at their price floor</span><b><%= k.atFloor %></b><small>of <%= k.pricedLots %> priced lots</small></div>
+      <div class="kpi"><span>Under action now</span><b><%= money(k.costApplied) %></b><small>at cost, across <%= v.applied.length %> batches</small></div>
+      <div class="kpi"><span>Cleared so far</span><b><%= money(k.costCleared) %></b><small>at cost, from applied batches</small></div>
+    </div>
+  </div>
+</section>
+<main class="wrap">
+<% if (msg) { %><p class="alert ok" role="status"><%= msg %></p><% } %>
+
+<section class="card">
+  <span class="eyebrow dark">How it works</span>
+  <h2>The markdown ladder</h2>
+  <div class="ladder">
+    <div class="step"><b><%= c.watch %></b><span class="tag">Watch</span><p>Older than <%= ladder.watchAge %> days and no sale for <%= ladder.watchIdle %> days. Nothing to do yet.</p></div>
+    <div class="step"><b><%= c.t1 %></b><span class="tag reorder">Tier 1</span><p>Older than <%= ladder.t1Age %> days and no sale for <%= ladder.t1Idle %> days. <%= pct(ladder.d1) %> off MRP.</p></div>
+    <div class="step"><b><%= c.t2 %></b><span class="tag overstocked">Tier 2</span><p>Tier 1 ran <%= ladder.t2AfterDays %> days without a sale. <%= pct(ladder.d2) %> off MRP.</p></div>
+    <div class="step"><b><%= c.t3 %></b><span class="tag dead">Tier 3</span><p>Tier 2 ran <%= ladder.t3AfterDays %> days without a sale. Bundle, return to supplier or sell in bulk.</p></div>
+    <div class="step"><b><%= c.running %></b><span class="tag v-scaleup">Running</span><p>Marked down and still selling. Left alone until it stalls.</p></div>
+  </div>
+  <p class="muted small">Price floor = cost + <%= Math.round(gst * 100) %>% tax, rounded up. A suggested price is never below it; lots where the ladder would go lower are held at the floor and counted above.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Action queue</span>
+  <h2>Batches ready to act on</h2>
+  <% if (!v.batches.length) { %><p class="muted">Nothing to clear right now.</p><% } else { %>
+  <div class="scroll"><table>
+    <thead><tr><th>Batch</th><th>Step</th><th class="r">Lots</th><th class="r">Units</th><th class="r">Cost</th><th class="r">MRP value</th><th class="r">Discount</th><th class="r">Expected cash</th><th class="r">At floor</th><th></th></tr></thead>
+    <tbody><% v.batches.forEach(b => { %>
+      <tr>
+        <td><%= b.section %> <span class="muted">· <%= b.supplier %></span></td>
+        <td><span class="tag <%= b.stage === 't1' ? 'reorder' : b.stage === 't2' ? 'overstocked' : 'dead' %>"><%= stageName[b.stage] %></span><br><span class="small muted"><%= stageAction[b.stage] %></span></td>
+        <td class="r"><%= b.lots %></td><td class="r"><%= num(b.units) %></td><td class="r"><%= money(b.cost) %></td><td class="r"><%= money(b.mrp) %></td>
+        <% if (b.stage === 't3') { %><td class="r muted" colspan="2">choose a route</td><% } else { %>
+        <td class="r"><%= Math.round(b.avgDisc * 100) %>%</td><td class="r strong"><%= money(b.cash) %> <span class="small muted">(<%= Math.round(b.recovery * 100) %>% of cost)</span></td><% } %>
+        <td class="r"><%= b.atFloor %></td>
+        <td class="actions">
+          <a class="btn-sm" href="<%= base %>/clearance/export?key=<%= encodeURIComponent(b.key) %>">CSV</a>
+          <form method="post" action="<%= base %>/clearance/apply" onsubmit="return confirm('Record this action for <%= b.lots %> lots? You will reprice them in your billing software using the CSV.')">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="key" value="<%= b.key %>"><button class="primary sm">Apply</button></form>
+        </td>
+      </tr>
+    <% }) %></tbody></table></div>
+  <p class="muted small">Apply records the action and starts the clock for the next step. It does not change prices in your billing software; use the CSV for that.</p>
+  <% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Tracking</span>
+  <h2>Actions in progress</h2>
+  <% if (!v.applied.length) { %><p class="muted">No batches applied yet.</p><% } else { %>
+  <div class="scroll"><table>
+    <thead><tr><th>Batch</th><th>Step</th><th class="r">Applied</th><th class="r">Units then</th><th class="r">Units left</th><th class="r">Cleared</th><th class="r">Cost cleared</th><th class="r">Target cash</th></tr></thead>
+    <tbody><% v.applied.forEach(a => { %>
+      <tr><td><%= a.section %> <span class="muted">· <%= a.supplier %></span></td>
+        <td><span class="tag"><%= a.stage === 1 ? 'Tier 1' : a.stage === 2 ? 'Tier 2' : 'Tier 3' %></span><%= a.discount ? ' ' + Math.round(a.discount * 100) + '% off' : '' %></td>
+        <td class="r"><%= a.daysAgo %> d ago</td><td class="r"><%= num(a.units) %></td><td class="r"><%= num(a.unitsLeft) %></td>
+        <td class="r strong"><%= Math.round(a.clearedPct) %>%</td><td class="r"><%= money(a.costCleared) %></td><td class="r"><%= a.target_cash ? money(a.target_cash) : '—' %></td></tr>
+    <% }) %></tbody></table></div>
+  <% } %>
+</section>
+
+<% if (v.watch.length) { %>
+<section class="card">
+  <span class="eyebrow dark">Early warning</span>
+  <h2>Watch list: largest lots slowing down</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Lot</th><th>Section</th><th>Supplier</th><th class="r">Units</th><th class="r">Cost</th><th class="r">Age (days)</th><th class="r">Days since sale</th></tr></thead>
+    <tbody><% v.watch.forEach(l => { %>
+      <tr><td><%= l.product %> <span class="muted"><%= l.brand %><%= l.size ? ' · ' + l.size : '' %></span></td><td><%= l.section %></td><td><%= l.supplier %></td>
+        <td class="r"><%= l.qty %></td><td class="r"><%= money(l.qty * l.cost) %></td><td class="r"><%= l.age %></td><td class="r"><%= l.idle %></td></tr>
+    <% }) %></tbody></table></div>
+</section>
+<% } %>
+</main>
+<%- include('partials/foot') %>

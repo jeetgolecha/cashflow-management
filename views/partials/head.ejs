@@ -16,7 +16,7 @@
 <header class="top"><div class="wrap">
   <a class="brand" href="/">Cash<span>flow</span></a>
   <nav>
-    <% if (auth.role === 'admin') { %><a href="/admin">Admin</a><% } %>
+    <% if (auth.role === 'admin') { %><a href="/admin">Admin</a><% } else { %><a href="/">Dashboard</a><a href="/clearance">Clearance</a><% } %>
     <span class="who"><%= auth.name %><em><%= auth.role %></em></span>
     <form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link">Sign out</button></form>
   </nav>

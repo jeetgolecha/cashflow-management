@@ -5,8 +5,9 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { all, one, run } from "./db.ts";
-import { DEMO_USERS, seedIfEmpty } from "./seed.ts";
+import { DEMO_USERS, seedIfEmpty, seedLotsIfEmpty } from "./seed.ts";
 import { orgMetrics } from "./metrics.ts";
+import { applyBatch, batchCsv, batchLots, clearanceView, GST, LADDER } from "./clearance.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SESSION_MS = 8 * 3600 * 1000;
@@ -17,6 +18,7 @@ const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 interface Auth { id: number; email: string; name: string; role: "admin" | "user"; orgId: number | null; csrf: string; tokenHash: string }
 interface Org { id: number; name: string; city: string }
 
+seedLotsIfEmpty();
 if (seedIfEmpty()) {
   console.log("Seeded sample data. Demo logins:");
   for (const u of DEMO_USERS) console.log(`  ${u.role.padEnd(5)} ${u.email}  ${u.pw}`);
@@ -105,7 +107,7 @@ app.get("/", requireLogin, (_req, res) => {
   if (auth.role === "admin") return void res.redirect("/admin");
   const org = one<Org>("SELECT * FROM orgs WHERE id=?", auth.orgId);
   if (!org) return void res.status(404).render("error", { message: "Your account isn't linked to a company yet." });
-  res.render("dashboard", { org, m: orgMetrics(org.id), adminView: false });
+  res.render("dashboard", { org, m: orgMetrics(org.id), adminView: false, base: "" });
 });
 
 // ---- admin ----
@@ -118,7 +120,7 @@ app.get("/admin", requireLogin, requireAdmin, (req, res) => {
 app.get("/admin/orgs/:id", requireLogin, requireAdmin, (req, res) => {
   const org = one<Org>("SELECT * FROM orgs WHERE id=?", Number(req.params.id));
   if (!org) return void res.status(404).render("error", { message: "Company not found." });
-  res.render("dashboard", { org, m: orgMetrics(org.id), adminView: true });
+  res.render("dashboard", { org, m: orgMetrics(org.id), adminView: true, base: `/admin/orgs/${org.id}` });
 });
 app.post("/admin/orgs", requireLogin, requireAdmin, (req, res) => {
   const name = String(req.body.name ?? "").trim();
@@ -144,6 +146,36 @@ app.post("/admin/users/:id/delete", requireLogin, requireAdmin, (req, res) => {
   run("DELETE FROM users WHERE id=?", id);
   res.redirect("/admin?msg=" + encodeURIComponent("User removed."));
 });
+
+// ---- clearance: the same handlers serve a customer (own org from session) and an admin (org from the URL) ----
+function clearanceRoutes(prefix: string, resolve: (req: Request, res: Response) => Org | undefined, guard: (req: Request, res: Response, next: NextFunction) => void) {
+  const base = (org: Org) => (prefix ? `/admin/orgs/${org.id}` : "");
+  const path_ = prefix + "/clearance";
+  app.get(path_, requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void res.status(404).render("error", { message: "Company not found." });
+    res.render("clearance", { org, v: clearanceView(org.id), adminView: !!prefix, base: base(org), ladder: LADDER, gst: GST, msg: req.query.msg ?? null });
+  });
+  app.get(path_ + "/export", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void res.status(404).render("error", { message: "Company not found." });
+    const lots = batchLots(org.id, String(req.query.key ?? ""));
+    if (!lots.length) return void res.status(404).render("error", { message: "That batch no longer exists. It may already have been applied." });
+    const name = `clearance-${lots[0].stage}-${lots[0].section}-${lots[0].supplier}`.replace(/[^A-Za-z0-9-]+/g, "_");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${name}.csv"`);
+    res.send(batchCsv(lots));
+  });
+  app.post(path_ + "/apply", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void res.status(404).render("error", { message: "Company not found." });
+    const r = applyBatch(org.id, String(req.body.key ?? ""), res.locals.auth.email);
+    const msg = r ? `Recorded: ${r.lots} lots moved up the ladder. Export the CSV to reprice them in your billing software.` : "That batch is no longer open. It may already have been applied.";
+    res.redirect(`${base(org)}/clearance?msg=${encodeURIComponent(msg)}`);
+  });
+}
+const userOrg = (_req: Request, res: Response) => res.locals.auth.orgId ? one<Org>("SELECT * FROM orgs WHERE id=?", res.locals.auth.orgId) : undefined;
+const adminOrg = (req: Request) => one<Org>("SELECT * FROM orgs WHERE id=?", Number(req.params.id));
+const customerOnly = (_req: Request, res: Response, next: NextFunction) => (res.locals.auth.role === "user" ? next() : res.redirect("/admin"));
+clearanceRoutes("", userOrg, customerOnly);
+clearanceRoutes("/admin/orgs/:id", adminOrg, requireAdmin);
 
 app.use((_req, res) => res.status(404).render("error", { message: "Page not found." }));
 

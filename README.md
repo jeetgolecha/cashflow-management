@@ -24,9 +24,18 @@ npm run typecheck
 ## Layout
 
 - `src/metrics.ts` – velocity, days of cover, dead/overstock/reorder status, buy list, brand scorecard
-- `src/seed.ts` – 2 companies, 16 fabric SKUs, 120 days of generated sales
+- `src/clearance.ts` – lot ladder (Watch, Tier 1-3), price floor, batches, apply/tracking, CSV export
+- `src/seed.ts` – 2 companies, 16 fabric SKUs, 120 days of generated sales, sample purchase lots
 - `src/server.ts` – sessions, CSRF, login throttle, customer + admin routes
 - Customers only see their own company (taken from the session); admins see all companies and manage users.
+
+## Clearance module
+
+`/clearance` (customers) and `/admin/orgs/:id/clearance` (admins). Lots older than 180 days with no sale for 90 days
+enter Tier 1 (20% off MRP). If a Tier 1 action then stalls for 30 days they move to Tier 2 (30% off), and after 60 more
+days to Tier 3 (bundle, return to supplier or bulk sale). Suggested prices are never below cost + tax. The ladder values
+live in `LADDER` in `src/clearance.ts`; tax is a flat 5% (`GST`) until real tax data is imported.
+*Apply* records the action server-side (prices are recomputed there); the CSV export is what gets repriced in billing software.
 
 ## Next
 

@@ -28,6 +28,10 @@
   const trapped = m.items.filter(i => i.status === 'dead' || i.status === 'overstocked').sort((a,b) => b.trapped - a.trapped);
   const reorder = m.items.filter(i => i.suggestQty > 0).sort((a,b) => (a.cover ?? 0) - (b.cover ?? 0));
 %>
+<section class="card callout">
+  <div><span class="eyebrow dark">Clearance plan</span><h2>Turn stuck stock into cash</h2><p class="muted">Aged lots, a markdown ladder and a price that never drops below cost.</p></div>
+  <a class="btn-sm" href="<%= base %>/clearance">Open clearance plan →</a>
+</section>
 <section class="card">
   <span class="eyebrow dark">Free the cash</span>
   <h2>Dead &amp; overstocked: stop buying</h2>
