@@ -1,0 +1,182 @@
+# Architecture
+
+This document records **what the system is, how it is built, and why each choice was made**. Read it before changing the code.
+For what to do next and the rules for changing it, read [Plan.md](Plan.md).
+
+## 1. What the product is
+
+A cash-flow advisor for small and medium textile retailers in South India. A retailer's money is trapped in stock that does not
+sell and wasted on buying what does not move. The product turns the data they already have into plain actions:
+
+- **What to buy, how much, and in what price range**, brand by brand, allowing for festivals and seasons.
+- **What to clear out, and how deep a markdown can go** without selling below cost.
+
+**The monthly model (a product decision, not an accident).** At the end of each month the client uploads **one Quanto sales
+report covering that one month**. A stock report is **optional** and unlocks more features. The sales report format is fixed
+(Quanto, Excel `.xlsx`). The product must stay useful from sales alone, and be honest about what sales alone cannot show.
+
+## 2. Stack and the reasons for it
+
+| Choice | Why |
+|---|---|
+| **TypeScript on Node 24, run directly** (no build step) | Required: the product is not written in Python. Node 22.18+ strips types natively, so `node src/server.ts` just runs. |
+| `erasableSyntaxOnly`, imports end in `.ts` | Needed for native type stripping. No `enum`, no `namespace`, no constructor parameter properties. `npm run typecheck` (`tsc --noEmit`) is the only compile step. |
+| **Express 4 + EJS**, server-rendered | Simple, reviewable, no front-end build or state management. Pages are mostly tables and a few charts. |
+| **`node:sqlite`** (built in), WAL mode | No database server to run, easy local testing, fast enough for one retailer's full history (about 700k sales lines). One connection, synchronous. |
+| **ExcelJS** (streaming, with a whole-file fallback) | Reads the Quanto exports. Streaming keeps memory low on 100k-row files; the fallback handles zips written by other tools. |
+| **multer** for uploads | Disk storage, size and count limits, extension filter, then a zip magic-byte check. |
+| **bcryptjs, own session table** | Password hashing and cookie sessions without heavy auth libraries. |
+| **Chart.js from a CDN** (pinned version) | Charts only; the pages work without it. |
+| Visual design from candbindia.com | Requested by the founder: amber `#f2ac3c` on cream `#faf8f3` and near-black `#111`, Urbanist headings, General Sans body, wave texture, eyebrow labels, 20px cards. Tokens are in `public/style.css`. |
+
+Because everything is synchronous SQLite on one connection, **a write transaction must never `await` in the middle**. The importer
+therefore reads a whole file asynchronously first, then writes it in one synchronous transaction.
+
+## 3. System overview
+
+```
+ Quanto .xlsx ──upload──▶  pages.ts (multer, CSRF, size/type checks)
+                              │ startImport()          one file at a time (promise chain)
+                              ▼
+                        importer.ts ──reads──▶ quanto.ts (parse + clean, no DB)
+                              │ one transaction per file
+                              ▼
+                  ┌────────────  SQLite (data.db)  ────────────┐
+                  │ orgs users sessions imports                │
+                  │ sales_lines  lots  stock_snapshots         │
+                  │ clearance_actions                          │
+                  └───────────────┬────────────────────────────┘
+                                  ▼
+        reports.ts      tips.ts       seasonality.ts ◀── calendar.ts
+        (overview,      (brand tips,  (learned lifts,    (events, regions)
+         scorecards,     price ranges, forecast, YoY)
+         buy plan)       run-down)
+        clearance.ts (ladder, floors, batches, tracking)
+                                  ▼
+                 pages.ts routes ──▶ views/*.ejs (+ public/*.js, style.css)
+```
+
+One process serves everything. There is no queue service, cache, or separate worker.
+
+## 4. Modules
+
+| File | Responsibility | Depends on |
+|---|---|---|
+| `src/server.ts` | App setup, security headers, sessions, CSRF, login, admin (companies, users, region), mounts company pages twice (customer and admin) | db, seed, reports, calendar, pages |
+| `src/pages.ts` | All company pages, upload endpoint, the CSV exports. **One handler set serves both customer and admin** via `mountOrgPages` | everything below |
+| `src/db.ts` | Schema, `SCHEMA_VERSION`, tiny helpers `all`/`one`/`run` | node:sqlite |
+| `src/quanto.ts` | Reads Quanto files; matches columns **by header name**; cleans numbers and dates; returns typed rows or a reason string | exceljs |
+| `src/importer.ts` | Loads parsed rows; replace rules; one-report-per-month rule; import queue | db, quanto |
+| `src/importcli.ts` | Command-line import for bulk history | importer |
+| `src/reports.ts` | Overview, supplier/brand/section scorecards, buy plan (needs stock) | db |
+| `src/tips.ts` | Purchase tips per brand, price ranges, brand-level clearance steps (sales only) | db, clearance (GST constant) |
+| `src/clearance.ts` | Markdown ladder, price floors, batches, applying actions, CSV | db, reports (`dataDate`) |
+| `src/calendar.ts` | Festival and season calendar, regions, event windows | none |
+| `src/seasonality.ts` | Learns season lifts per category from a company's own sales, forecasts, year on year | db, calendar |
+| `src/seed.ts` | Two sample companies, loaded **through the real importer functions** | importer, calendar |
+| `views/`, `public/` | EJS templates; `charts.js` (overview), `season.js` (season chart), `style.css` | |
+
+Layering rule: `quanto.ts` and `calendar.ts` touch no database. Reports compute from the tables; pages only format.
+
+## 5. Data model
+
+All tables hold `org_id`. **Every query is scoped by `org_id`.**
+
+- `orgs` (`region`: `TN | KL | KA | AP_TS`, selects the festival calendar), `users` (`role`: `admin` has `org_id` NULL, `user` belongs to one org), `sessions` (token stored as SHA-256 hash, plus a per-session CSRF token).
+- `imports`: one row per uploaded file: kind, status (`queued | running | done | failed`), row counts, period, plain-English message, first 50 rejected rows with reasons.
+- `sales_lines`: one row per bill line: barcode, day, qty, value (incl. tax), taxable (excl. tax), unit sale rate `mrp`, unit purchase rate `cost`, section, supplier, brand.
+- `lots`: **one row per purchase lot (a barcode)**, the unit everything is built on. Holds purchase date, unit cost and sale rate, current `qty` (0 when unknown or sold out), `last_sale`, and clearance state (`tier`, `tier_since`, `action_id`).
+- `stock_snapshots`: one summary row per stock file (lots, units, cost, aged cost, stuck cost) for the stock trend. **Only the latest lot-level stock is kept** (in `lots.qty`).
+- `clearance_actions`: batches the user applied (stage, discount, units, cost, target cash).
+
+`SCHEMA_VERSION` in `db.ts`: when it differs from the file's `user_version`, **all tables are dropped and rebuilt**. This is acceptable only before real clients are stored (see Plan.md, P0).
+
+### Why the lot (barcode) is the unit
+
+A barcode is one purchase lot with a purchase date and rate; it is not a re-buyable product (median lot on the first client: 3 pieces,
+about ₹1,100). So we **cannot forecast or reorder per barcode**. We measure lots (age, sell-through, idle time) and plan at
+higher levels: brand, supplier, section, product, price band.
+
+## 6. Import pipeline
+
+1. `pages.ts` accepts `.xlsx` only (extension and zip magic bytes), up to 80 MB and 40 files; CSRF is checked after the multipart parse.
+2. `startImport` queues files **one at a time** across the whole process and returns immediately; the Imports page refreshes itself while any import is queued or running.
+3. `quanto.ts` opens the first sheet, finds the header row (tolerates title rows), decides **sales vs stock** from the headers, and yields rows. Header matching is case-insensitive with duplicates allowed (first non-empty column wins). Dates accept `dd-mm-yyyy`, real dates, `yyyy-mm-dd`, and Excel serials. Rows that cannot be read are rejected with a reason, never silently dropped.
+4. **Sales file (web upload, strict):** must cover **one calendar month**; a month already held is rejected unless **Replace** is ticked, and replacing swaps the **whole month**. The CLI is not strict, so history can be bulk loaded and files that straddle months are accepted.
+5. **Stock file:** the date comes from the file name (`...-30.11.2026.xlsx`) or an entered date. The newest stock file becomes the current stock (`lots.qty`; lots absent from it go to 0); older files only add a trend point.
+6. Each file is written in **one synchronous transaction**; a failed file leaves nothing behind.
+
+## 7. The engines
+
+### 7.1 Purchase tips (sales only) — `tips.ts`
+For each brand over the last 6 months: **fresh share** (share of sales from lots under 60 days old at sale) and **old share** (lots over 180 days old).
+- Verdict **Reorder freely**: fresh ≥ 65% and old < 20%. **Buy carefully**: fresh < 45% or old ≥ 20%. Otherwise **Buy as normal**. **Too little data** under ₹50,000 or 150 pieces.
+- Trend, discount and margin are **displayed but never decide a verdict** (they did not predict outcomes; see §10).
+- **Price range to buy**: the 20th to 80th percentile of the sale rate of pieces sold; also a best-profit band.
+- **Per-order ceiling**: 1 to 2 months of that brand's recent pieces and cost, scaled by the coming season (see 7.4). It does not know what is on the shelf, and says so.
+
+### 7.2 Clearance
+- **Sales only** (`runDown` in `tips.ts`): brands whose lots over 180 days old are still selling, how deep a markdown can go before it sells below cost + tax, and a five-step plan. **It cannot list lots**, and the page says why.
+- **With stock** (`clearance.ts`): lot-level ladder. **Tier 1** = older than 180 days and no sale for 90 days, 20% off MRP. **Tier 2** = Tier 1 stalled 30 days, 30% off. **Tier 3** = Tier 2 stalled 60 days, no price: bundle, return to supplier, or bulk sale. **Price floor** = unit cost × (1 + GST), rounded up; a suggested price is never below it. GST is a flat 5% (`GST`) until real tax data exists. Prices are always recomputed on the server; `Apply` records an action and starts the clock but changes nothing in the client's billing software; the CSV is what they reprice from.
+
+### 7.3 Buy plan and scorecards (need stock) — `reports.ts`
+- **Scorecards**: for lots bought in the last 12 months and at least 60 days old, the share of value sold within 60 days, shrunk toward the company average, with verdicts ±8 points.
+- **Buy plan** per section, classic open-to-buy: `expected sales (next 30 days) + target stock − sellable stock`, with a **fresh-lot floor** (the client's own usual share of sales from lots under 30 days, halved) because new lots drive a large share of sales. **Stuck stock is not counted as sellable.** Target cover is a **setting** (default 75 days); it is deliberately not copied from the client's habit, because copying habit releases no cash. Then split into price bands and suppliers (never above the usual share for the ₹2,000+ band; suppliers scored "Cut back" are left out).
+
+### 7.4 Seasonality — `calendar.ts`, `seasonality.ts`
+- **Events, not weeks.** Lunar festivals (Diwali, Navaratri/Dasara, Onam, Vinayaka Chaturthi, Ugadi, Eid, Bakrid) are in a dated table for 2025–2028 (source: public holiday calendars). Solar-calendar seasons are rules: Pongal/Sankranti 14 Jan, Tamil New Year/Vishu 14 Apr, Christmas, **Aadi masam / Karkidakam 17 Jul–16 Aug**, **Margazhi 16 Dec–13 Jan**, school reopening. A company's **region** picks which events apply.
+- Each day belongs to at most one season (nearest festival, else a lull/season window), so overlapping festivals do not both claim the same sales.
+- **Learning**: baseline = centred rolling median (±45 days) of 7-day sales. Event **lift** = sales on the event's days ÷ baseline on those days, per product category (sections are mapped to nine categories by keyword in `categoryOf`). Occurrences are **recency-weighted** (1, 0.5, 0.25, …) and blended with a starting estimate (`PRIORS`, weight `TUNE.kPrior` = 0.5 occurrences); a category is pulled toward the shop's own whole-shop lift.
+- **Forecast** = current deseasonalised level × the season index of each coming day. Other pages use `seasonRatio` (next 30 days vs the last 90, ratio clamped 0.4–3) to rescale recent averages.
+- **Evolving trends**: normal level vs a year ago, and products and price bands gaining or losing share (needs the same period a year earlier inside the data, about 18 months).
+- **The data decides**: Aadi masam is a textbook lull but was 1.1× (not a lull) for the first client, who runs Aadi offers. Never hard-code a belief about an event's effect when the shop's own history can measure it.
+
+## 8. Modes
+
+| | Sales only | Sales + stock |
+|---|---|---|
+| Overview | sales, margin, discount, sales by lot age | adds stock, stuck stock, cover, stock trend |
+| Purchase tips, Season | yes | yes |
+| Clearance | brand-level steps | lot-level ladder, batches, CSV, tracking |
+| Buy plan, Suppliers | hidden (routes redirect to Purchase tips) | yes |
+
+`hasStock(orgId)` (any stock snapshot exists) switches the mode. Sales-only scorecards would be biased (sold lots look like 100% sell-through), which is why those pages are hidden, not degraded.
+
+## 9. Security and multi-tenancy
+
+- **Tenant isolation**: a customer's company comes **from the session, never the URL**. Admin routes take it from the URL under `/admin/orgs/:id`, behind `requireAdmin`. Customer-only pages redirect admins. Checked by cross-tenant requests in testing.
+- **Sessions**: random 32-byte token in an `HttpOnly; SameSite=Lax` cookie (`Secure` when `NODE_ENV=production`); the database stores only its SHA-256; 8-hour expiry.
+- **CSRF**: a per-session token on every authenticated POST. Multipart uploads are exempt from the global check (the body is not parsed yet) and **checked inside the upload handler after parsing**.
+- **Login**: bcrypt; a dummy hash is compared when the email is unknown (no timing leak); a small **in-memory** attempt limiter.
+- **Output**: EJS escapes by default. CSV exports prefix cells that start with `= + - @` to stop spreadsheet formula injection. Security headers set in `server.ts`.
+- **Uploads**: extension filter, zip magic bytes, size and file-count limits, a row cap (600,000), temp files deleted after import.
+- **Client data never goes in the repository.** Real exports live outside it. Sample data is generated.
+
+## 10. Evidence behind the design
+
+Everything below was measured on the first client's real history (a Tamil Nadu retailer, about 18 months, 718k sales lines,
+35 monthly files). **It is one retailer**; treat the numbers as indications.
+
+- Barcodes are one-off lots (median 3 pieces); the unit that can be planned and re-bought is brand, supplier, or section × product × price band.
+- 57% of sales came from lots under 60 days old; fresh stock sells about 21% of its value a month, falling to about 8% after six months. **So a plain "hold N days of cover" engine fails** for a newness-driven shop (it cut buying by 69% and missed Diwali).
+- A sales report alone sees only **64% of stuck stock by value**; a "lots that stopped selling" list from sales alone was **wrong 9 times in 10**. Hence: no lot-level clearance without a stock report.
+- Brand signals, tested at five dates (tips from sales up to a date; outcome = how stock bought afterwards turned out): **fresh share ≥ 65%** left 9–15 points less unsold at every date; low fresh share or high old share left more unsold at 4 of 5. **Trend, discount and margin were inconsistent**, so they never decide a verdict.
+- Seasonality walk-forward (10 month-ends, data only up to each date): next-30-day forecast error fell from **30% (trailing average) to 22%**, mostly in festival months (September 7% vs 38%; Diwali month 29% vs 61%). Ordinary months are noisier and not always better.
+- "Same weeks last year" is wrong when festivals move (Diwali 20 Oct 2025 vs 8 Nov 2026 made this year's quiet weeks look like last year's lull). Seasons must be anchored to the event.
+- The sample companies recover their built-in seasons to within about 10–20%, always slightly low (the baseline absorbs a little of the festival).
+
+## 11. Performance
+
+On the full real history (700k sales lines): importing 35 files takes about a minute; pages compute on each view in about 2–7 seconds (the buy plan is slowest). Things that bit us:
+- A per-lot correlated subquery over `sales_lines` took minutes; use **one grouped query** and join in JavaScript.
+- Re-sorting inside a loop made a price-range calculation quadratic.
+There is **no caching** yet (see Plan.md).
+
+## 12. Known limits
+
+- Reads **Quanto** only.
+- The buy plan ignores supplier minimums, lead times, cash on hand and open orders.
+- Season starting estimates come from one retailer; Onam, Ugadi and Vishu estimates are unmeasured analogies. Lunar festival dates are tabled to 2028; Eid depends on moon sighting.
+- Sales-only clearance is by brand, not by lot.
+- Sessions and the login limiter are fine for one process; a multi-process deployment needs shared storage for the limiter.
+- No automated tests yet.

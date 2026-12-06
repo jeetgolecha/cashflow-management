@@ -1,0 +1,116 @@
+# Plan
+
+For anyone, human or agent, who picks this project up. **Read [Architecture.md](Architecture.md) first.** This file says what
+must not be broken, how to work here, what is done, and what to do next, in priority order.
+
+## 1. North star
+
+Help a South Indian SME textile retailer **release cash from stock that doesn't sell and stop buying what doesn't move**,
+using one monthly sales report. Every feature should end in an **action a shop owner can take** (buy this range, order up to
+this, mark these brands down to this level), not a chart for its own sake.
+
+## 2. Non-negotiables
+
+1. **Stack**: TypeScript on Node, run directly, no build step. **No Python in the product.** Keep `erasableSyntaxOnly` (no `enum`, `namespace`, parameter properties) and `.ts` import suffixes. `npm run typecheck` must pass.
+2. **The monthly model**: one sales report per month covering one calendar month; a held month needs an explicit Replace; the stock report stays **optional**. Do not make a stock report mandatory, and do not weaken the one-report rule on web uploads.
+3. **Honesty over polish**: never show a number or verdict the data cannot support. When something is a starting estimate, a single occurrence, or a guess, say so on the page. When sales alone cannot answer a question, say what is missing instead of faking it (this is why sales-only mode hides the buy plan and supplier scorecards).
+4. **Evidence before claims**: a new signal, verdict or forecast needs a walk-forward test on real history (use only data up to a date, judge on what happened after) before it drives a recommendation. Signals that don't hold up may be shown but must not decide anything (trend, discount and margin are the examples).
+5. **Tenant isolation**: every query is scoped by `org_id`; a customer's company comes from the **session**, never the URL; admin routes are under `/admin/orgs/:id` behind `requireAdmin`. Any new page must be mounted through `mountOrgPages` so it works for both roles once.
+6. **Client data stays out of git.** Real exports and databases live outside the repo; sample data is generated; example file names must be generic (`SHOP-30.11.2026.xlsx`). Never commit `data.db*`.
+7. **Seasons are tied to events, not weeks.** Do not compare "the same weeks last year". Do not hard-code beliefs about an event's effect (Aadi is not a lull for every shop); let the shop's own history measure it, with a starting estimate until it repeats.
+8. **One code path for data**: sample data and real data both go through `importer.ts`. Do not seed tables directly.
+9. **Security basics stay on**: CSRF on every authenticated POST (multipart is checked inside the upload handler), `HttpOnly` sessions, escaped output, CSV formula-injection guard, upload limits. See Architecture §9.
+10. **Design system**: use the tokens and components in `public/style.css` (amber/cream/near-black, Urbanist + General Sans, eyebrow labels, 20px cards, pill buttons, dark wave hero). Plain English for shop owners, short sentences, rupee amounts in Indian grouping (`short()`/`money()` helpers).
+
+## 3. How to work here
+
+```bash
+npm install
+npm start                 # http://localhost:3000, seeds two sample companies on first run
+npm run reseed            # rebuild sample data
+npm run typecheck
+DB_PATH=/path/to/test.db node src/importcli.ts "Company" sales-*.xlsx stock-*.xlsx   # load real exports into a throwaway DB
+```
+
+Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sharma Textiles (Tamil Nadu, sales + stock)
+`owner@sharma.test` / `Owner#12345`; Rangoli Fabrics (Kerala, **sales only**, the monthly model) `owner@rangoli.test` / `Owner#12345`.
+
+**Before calling a change done:**
+1. `npm run typecheck` is clean.
+2. Run the app with a **fresh database** and load the pages you touched as the sample customer **and** the sales-only customer **and** admin. Check status codes and the numbers shown.
+3. If you touched access control, test a **cross-tenant** request (customer A asking for company B) and a customer asking for an admin route.
+4. If you touched import or upload, test: a valid file, a non-report `.xlsx`, a fake `.xlsx`, a missing CSRF token, a two-month sales file, an already-held month (with and without Replace), a stock file with no date in its name.
+5. If you touched a report or engine, test on **real-scale data** (hundreds of thousands of lines), not just the sample, for both correctness and speed.
+6. Look at the page in a browser at desktop and phone width (no horizontal scroll; no clipped text).
+7. If the change makes a claim about predictive value, back it with a walk-forward test and record the result in Architecture §10.
+8. Update `README.md`, `Architecture.md` (and this file) if behaviour or a decision changed.
+
+**Pitfalls already hit (don't repeat):**
+- A per-row correlated subquery over `sales_lines` took minutes. Use one grouped query and join in JS.
+- Never `await` inside a write transaction (single synchronous SQLite connection); read first, then write.
+- Changing `SCHEMA_VERSION` **drops every table** on next start. Fine for sample data; never ship that to real clients (P0 below). Restarting the dev server after a schema bump also wipes any test data you added.
+- `pkill -f "node src/server.ts"` stops **every** local server, including one the user is testing. Use separate ports for test servers and restart theirs at the end.
+- Multipart bodies are not parsed by `express.urlencoded`; CSRF for uploads is checked in the handler.
+- Lunar festival dates must come from a source, not memory; record the source.
+- On macOS, `sed -i` needs `''`, and paths with `/` break `s/…/…/`; use Python or a different delimiter for edits.
+
+## 4. What exists (done)
+
+- Auth with customer and admin roles; admin manages companies (incl. **region**) and users.
+- **Quanto importer**: header-matched parsing, sales/stock auto-detect, one-report-per-month rule, replace, reject reasons, import history, CLI for bulk history.
+- **Reports**: overview, supplier/brand/section scorecards, buy plan (open-to-buy), **purchase tips by brand with price ranges**, **clearance** (lot-level ladder with floors, batches, CSV, tracking; brand-level steps when there is no stock report).
+- **Seasonality**: region calendars, learned per-category lifts, forecast, year-on-year; feeds tips ceilings and the buy plan; Season tab.
+- Sample companies through the importer (one with stock, one sales-only).
+- Docs: README, this file, Architecture.
+
+## 5. Roadmap, in priority order
+
+### P0: before the first paying client's data is stored
+1. **Real database migrations.** Replace the drop-and-rebuild in `db.ts` with versioned, forward-only migrations that keep data. Add a backup step before migrating.
+2. **Automated tests.** There are none. Start with: `quanto.ts` parsing (dates, numbers, header drift, rejects), importer rules (one report per month, replace, stock newest-wins), clearance ladder and floors (never below cost + tax), season lift learning on synthetic data with known lifts, tenant isolation. Use Node's built-in test runner (`node --test`) with TypeScript, keep it dependency-free.
+3. **Production hardening**: `Secure` cookies behind HTTPS, a shared (persistent) login rate limiter, a real session secret/config via environment, request size limits, error pages that don't leak internals, structured logs, a health endpoint.
+4. **Backups and data retention** for `data.db` (and a documented restore).
+5. **User management**: password change and reset, forced password change on first login for admin-created users, remove demo credentials from any non-dev start.
+6. **Audit log** of imports, replaces, applied clearance actions and admin changes.
+
+### P1: product depth
+7. **Cache report results** per company and invalidate on import (pages take 2–7 s at full scale; the buy plan is slowest).
+8. **Close the loop on clearance**: next month's sales show what each applied batch sold and at what discount; report cash recovered against target and tune the ladder per client (depth and timing are defaults in `LADDER`).
+9. **Purchase tips**: per-brand supplier lead time and minimum order quantity (client-entered), so ceilings are order-ready; size curves for readymade (needs size in sales data, already imported but unused).
+10. **Per-client settings** (admin-editable): target cover, ladder depths, GST rate by product, fresh/old thresholds if a client's data justifies different ones.
+11. **Season engine**: add the muhurtham (wedding season) windows and Purattasi once there is data to learn them; add Karthigai Deepam and Varalakshmi Vratham with a sourced date table; extend lunar tables beyond 2028 (annual January task, with source noted).
+12. **Cross-client priors** (with client consent and anonymisation): replace the single-retailer starting estimates with region-level estimates as more clients join; measure how quickly a new client's own lifts take over.
+13. **Monthly report delivery**: a printable/PDF summary and a WhatsApp/email nudge after each import.
+14. Other billing systems (Tally, Busy, Marg, Vyapar) as additional readers in the style of `quanto.ts`, producing the same typed rows.
+
+### P2
+15. Multi-branch clients (transfer a lot stuck in one shop to one where it sells).
+16. Telugu, Tamil, Kannada and Malayalam interface text.
+17. Supplier credit terms and payables, to move from inventory cash to the full cash cycle.
+
+## 6. Decision log (why, so it isn't re-litigated)
+
+| Decision | Reason |
+|---|---|
+| TypeScript, no Python | Founder requirement. Native type stripping means no build step. |
+| Server-rendered EJS | Pages are tables and a few charts; no front-end framework needed. |
+| `node:sqlite` single file | Zero ops, fast enough at one retailer's scale; revisit when many clients share a deployment. |
+| Plan at brand / section / price band, not barcode | Barcodes are one-off lots (median 3 pieces); they can't be re-bought or forecast. |
+| Sales-only clearance is by brand | A sales report can't see unsold stock; a lot list from it was wrong 9 in 10. |
+| Buy plan and supplier scorecards need stock | Without stock the sell-through is biased (sold lots look like 100%). Hidden, not degraded. |
+| Verdicts use only fresh/old sales share | They held across five test dates; trend, discount and margin did not. |
+| Target stock cover is a setting, not the client's habit | Copying habit releases no cash. |
+| Fresh-lot floor in the buy plan | New lots drive a large share of a fashion shop's sales; a pure cover rule starves it. |
+| Seasons anchored to events | Lunar festivals move up to a month between years. |
+| Learn lifts from each shop's own sales, with starting estimates | Aadi masam is a lull in theory and not for a shop that runs Aadi offers; data decides. |
+| One sales report per calendar month, Replace to correct | The founder's rule, to avoid confusion about overlapping uploads. |
+| Whole-file import in one transaction | A bad file must leave nothing behind; SQLite here is single-connection and synchronous. |
+| Sample data through the importer | Exercises the real path and keeps the demo honest. |
+
+## 7. Working agreement for agents
+
+- Make the **smallest change that does the job**; follow the existing structure (parse in `quanto.ts`, load in `importer.ts`, compute in `reports.ts`/`tips.ts`/`seasonality.ts`, format in `pages.ts` and `views/`).
+- Keep functions pure where you can; put tunable numbers in named exports (`LADDER`, `TUNE`, `FAST_FRESH`, `DEFAULT_COVER`, …), not inline.
+- Write for a shop owner, not an analyst: say what to do and why in one or two plain sentences, and state limits where they apply.
+- Don't commit or push unless asked; don't commit `.claude/`, databases, or any client file.
+- When you find that an assumption was wrong (as happened with Aadi masam, the cover-based engine, and "same weeks last year"), **say so, fix it, and record why** here and in Architecture.md.
