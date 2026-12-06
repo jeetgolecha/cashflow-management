@@ -1,0 +1,41 @@
+<%- include('partials/head', { title: 'Suppliers · ' + org.name }) %>
+<%
+  const labels = { supplier: 'Supplier', brand: 'Brand', section: 'Section' };
+  const tag = { 'Scale up': 'v-scaleup', 'Cut back': 'v-cutback', 'Hold': 'v-hold', 'Too little data': '' };
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Scorecard</span>
+      <h1>Who sells through</h1>
+      <p><%= org.name %> · lots bought in the last 12 months, measured on how much of their value sold within 60 days.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+  </div>
+</section>
+<main class="wrap">
+<% if (!sc.enough) { %>
+  <section class="card empty"><span class="eyebrow dark">Not enough history yet</span><h2>We need more purchases to score fairly</h2>
+    <p>Scores need lots that are at least 60 days old, with sales and stock imported. Import more months and this page fills in.</p>
+    <p><a class="btn-sm" href="<%= base %>/imports">Import data →</a></p></section>
+<% } else { %>
+<section class="card">
+  <div class="pillbar">
+    <% Object.keys(labels).forEach(k => { %><a class="<%= by === k ? 'on' : '' %>" href="<%= base %>/suppliers?by=<%= k %><%= showAll ? '&all=1' : '' %>">By <%= labels[k].toLowerCase() %></a><% }) %>
+    <a href="<%= base %>/suppliers?by=<%= by %><%= showAll ? '' : '&all=1' %>"><%= showAll ? 'Hide small ones' : 'Include small ones' %></a>
+  </div>
+  <p class="muted">Across all lots, <b><%= pct(sc.avg, 0) %></b> of a lot's value sells within 60 days. A <%= labels[by].toLowerCase() %> is scored <b>Scale up</b> or <b>Cut back</b> when it is 8 points or more above or below that, after allowing for how little data it may have. Under ₹1,00,000 bought in the period is not scored.</p>
+  <div class="scroll"><table>
+    <thead><tr><th><%= labels[by] %></th><th class="r">Bought, 12 mo</th><th class="r">Sold within 60 days</th><th class="r">Margin</th><th class="r">Stock now</th><th class="r">Stuck</th><th>Verdict</th></tr></thead>
+    <tbody><% rows.forEach(r => { %>
+      <tr><td><%= r.name %></td><td class="r"><%= short(r.spend) %></td>
+        <td class="r"><% if (r.sellThrough != null) { %><span class="strong"><%= pct(r.sellThrough, 0) %></span><% } else { %>—<% } %></td>
+        <td class="r"><%= pct(r.gm, 1) %></td><td class="r"><%= short(r.stock) %></td><td class="r"><%= short(r.trapped) %></td>
+        <td><span class="tag <%= tag[r.verdict] %>"><%= r.verdict %></span></td></tr>
+    <% }) %></tbody></table></div>
+  <p class="muted small">Showing <%= rows.length %> of <%= total %>. "Sold within 60 days" is by value at cost. "Stuck" is stock older than 180 days with no sale for 90 days. A verdict is a prompt for a conversation with the supplier, not a verdict on its own: check price, credit terms and returns too.</p>
+</section>
+<% } %>
+</main>
+<%- include('partials/foot') %>

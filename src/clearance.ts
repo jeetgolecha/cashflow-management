@@ -1,4 +1,5 @@
 import { all, db, one, run } from "./db.ts";
+import { dataDate } from "./reports.ts";
 
 /** Tax added on top of price. A flat 5% is assumed; make this per-product when real GST data is imported. */
 export const GST = 0.05;
@@ -54,7 +55,7 @@ export function classify(r: LotRow, today: string): Lot {
   return { ...r, age, idle, stage, floor, price, atFloor: (stage === "t1" || stage === "t2") && target < floor, cash: (r.qty * price) / (1 + GST) };
 }
 
-export function loadLots(orgId: number, today = todayStr()): Lot[] {
+export function loadLots(orgId: number, today = dataDate(orgId)): Lot[] {
   return all<LotRow>("SELECT * FROM lots WHERE org_id=? AND qty>0", orgId).map((r) => classify(r, today));
 }
 
@@ -65,7 +66,7 @@ export interface Batch {
 const stageNo = { t1: 1, t2: 2, t3: 3 } as const;
 export const batchKey = (stage: string, section: string, supplier: string) => `${stage}|${section}|${supplier}`;
 
-export function clearanceView(orgId: number, today = todayStr()) {
+export function clearanceView(orgId: number, today = dataDate(orgId)) {
   const lots = loadLots(orgId, today);
   const map = new Map<string, Batch & { items: Lot[] }>();
   for (const l of lots) {
@@ -109,13 +110,13 @@ export function clearanceView(orgId: number, today = todayStr()) {
   };
 }
 
-export function batchLots(orgId: number, key: string, today = todayStr()): Lot[] {
+export function batchLots(orgId: number, key: string, today = dataDate(orgId)): Lot[] {
   const [stage, section, supplier] = key.split("|");
   return loadLots(orgId, today).filter((l) => l.stage === stage && l.section === section && l.supplier === supplier);
 }
 
 /** Record an action for a batch and move its lots up the ladder. Prices are always recomputed here, never taken from the browser. */
-export function applyBatch(orgId: number, key: string, by: string, today = todayStr()) {
+export function applyBatch(orgId: number, key: string, by: string, today = dataDate(orgId)) {
   const lots = batchLots(orgId, key, today);
   if (!lots.length) return null;
   const stage = lots[0].stage as "t1" | "t2" | "t3";

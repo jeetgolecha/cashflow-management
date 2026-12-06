@@ -1,0 +1,58 @@
+<%- include('partials/head', { title: 'Import data · ' + org.name }) %>
+<% if (busy) { %><meta http-equiv="refresh" content="4"><% } %>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Monthly import</span>
+      <h1>Import your Quanto data</h1>
+      <p><%= org.name %> · send us this month's sales and stock reports and every page updates.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+  </div>
+</section>
+<main class="wrap">
+<% if (msg) { %><p class="alert ok" role="status"><%= msg %></p><% } %>
+<% if (err) { %><p class="alert err" role="alert"><%= err %></p><% } %>
+
+<section class="grid2">
+  <div class="card">
+    <span class="eyebrow dark">Upload</span><h2>Add files</h2>
+    <form method="post" action="<%= base %>/imports" enctype="multipart/form-data" class="dropzone">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <p style="margin-top:0"><input type="file" name="files" accept=".xlsx" multiple required></p>
+      <label class="small" style="display:block;margin-bottom:14px"><b>Stock date</b> (only if a stock file's name has no date)<br>
+        <input type="date" name="stock_date"></label>
+      <button class="primary">Upload and import</button>
+    </form>
+    <p class="muted small">Excel (.xlsx) only, up to <%= maxMb %> MB per file. You can send several at once. Re-uploading a month is safe: it replaces what we held for those dates.</p>
+  </div>
+  <div class="card">
+    <span class="eyebrow dark">Every month</span><h2>What to send</h2>
+    <ol class="steps">
+      <li>In Quanto, export the <b>sales report</b> for the month (or the days since your last upload) to Excel.</li>
+      <li>Export the <b>stock report</b> as at month end. Name it with the date, like <code>SHOP-30.11.2026.xlsx</code>.</li>
+      <li>Upload both here. Reading a month takes a minute or two.</li>
+    </ol>
+    <p class="muted small"><b>Held now:</b> sales <%= cov.a ? cov.a + ' to ' + cov.b : 'none yet' %> · stock reports <%= snaps.length ? snaps.join(', ') : 'none yet' %><%= snaps.length >= 6 ? ' (latest six)' : '' %>.</p>
+  </div>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">History</span><h2>Imports</h2>
+  <% if (!list.length) { %><p class="muted">Nothing imported yet.</p><% } else { %>
+  <div class="scroll"><table>
+    <thead><tr><th>File</th><th>Type</th><th>Status</th><th class="r">Rows read</th><th class="r">Loaded</th><th class="r">Skipped</th><th>Result</th></tr></thead>
+    <tbody><% list.forEach(i => { %>
+      <tr><td><%= i.filename %><br><span class="muted small"><%= new Date(i.created_at).toLocaleString('en-IN') %> · <%= i.uploaded_by %></span></td>
+        <td><%= i.kind || '…' %></td><td><span class="status <%= i.status %>"><%= i.status %></span></td>
+        <td class="r"><%= num(i.rows_read) %></td><td class="r"><%= num(i.rows_loaded) %></td><td class="r"><%= num(i.rows_rejected) %></td>
+        <td class="small"><%= i.message || '' %>
+          <% if (i.rejectList.length) { %><details class="more"><summary><%= i.rows_rejected %> rows skipped</summary>
+            <ul class="small"><% i.rejectList.slice(0, 20).forEach(r => { %><li>row <%= r.row %>: <%= r.reason %></li><% }) %></ul>
+            <% if (i.rows_rejected > 20) { %><span class="muted small">…and <%= i.rows_rejected - 20 %> more.</span><% } %></details><% } %></td></tr>
+    <% }) %></tbody></table></div>
+  <% } %>
+</section>
+</main>
+<%- include('partials/foot') %>

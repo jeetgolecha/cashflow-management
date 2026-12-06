@@ -11,9 +11,9 @@
       <span class="eyebrow">Clearance plan</span>
       <h1><%= org.name %></h1>
       <p>Stock that has stopped moving, with a price that never drops below what it cost you.</p>
-      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a> · <a href="<%= base %>">Dashboard</a></span>
-      <% } else { %><span class="adminbar"><a href="/">← Dashboard</a></span><% } %>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
     </div>
+    <%- include('partials/orgnav') %>
     <div class="kpis">
       <div class="kpi bad"><span>Stuck stock ready to clear</span><b><%= money(k.pool) %></b><small><%= num(k.units) %> units at cost</small></div>
       <div class="kpi"><span>Cash if it sells at suggested prices</span><b><%= money(k.cash) %></b><small><%= k.poolPriced ? Math.round(k.cash / k.poolPriced * 100) : 0 %>% of cost (Tier 1 and 2)</small></div>

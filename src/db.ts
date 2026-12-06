@@ -1,12 +1,18 @@
 import { DatabaseSync } from "node:sqlite";
 
 export const db = new DatabaseSync(process.env.DB_PATH ?? "data.db");
-db.exec("PRAGMA foreign_keys = ON");
+db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL");
+
+/** Bump when the schema changes shape. Before launch an old file is simply rebuilt from sample data. */
+const SCHEMA_VERSION = 3;
+
+const TABLES = [
+  "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
+  "items", "sales", "sessions", "users", "orgs",
+];
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS orgs (
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT
-);
+CREATE TABLE IF NOT EXISTS orgs (id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,
   org_id INTEGER REFERENCES orgs(id),          -- NULL for platform admins
@@ -22,52 +28,79 @@ CREATE TABLE IF NOT EXISTS sessions (
   csrf TEXT NOT NULL,
   expires INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS items (
-  id INTEGER PRIMARY KEY,
-  org_id INTEGER NOT NULL REFERENCES orgs(id),
-  brand TEXT NOT NULL, name TEXT NOT NULL, size TEXT NOT NULL, band TEXT NOT NULL,
-  cost REAL NOT NULL, price REAL NOT NULL,
-  pack_size INTEGER NOT NULL, lead_days INTEGER NOT NULL,
-  on_hand INTEGER NOT NULL, last_received TEXT
+
+-- One row per file uploaded. Sales files replace the date range they cover; stock files set the current stock.
+CREATE TABLE IF NOT EXISTS imports (
+  id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id),
+  filename TEXT NOT NULL, kind TEXT,                       -- 'sales' | 'stock' once detected
+  status TEXT NOT NULL DEFAULT 'queued',                   -- queued | running | done | failed
+  rows_read INTEGER NOT NULL DEFAULT 0, rows_loaded INTEGER NOT NULL DEFAULT 0, rows_rejected INTEGER NOT NULL DEFAULT 0,
+  period_from TEXT, period_to TEXT,                        -- sales: first/last bill date; stock: both = snapshot date
+  message TEXT, rejects TEXT,                              -- rejects: JSON list of {row, reason}, capped
+  uploaded_by TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER
 );
-CREATE TABLE IF NOT EXISTS sales (
-  org_id INTEGER NOT NULL, item_id INTEGER NOT NULL REFERENCES items(id),
-  day TEXT NOT NULL, qty INTEGER NOT NULL,
-  PRIMARY KEY (item_id, day)
+
+CREATE TABLE IF NOT EXISTS sales_lines (
+  org_id INTEGER NOT NULL REFERENCES orgs(id), import_id INTEGER NOT NULL,
+  barcode TEXT NOT NULL, day TEXT NOT NULL, bill TEXT,
+  qty REAL NOT NULL, value REAL NOT NULL, taxable REAL NOT NULL,       -- value incl. tax, taxable excl. tax
+  mrp REAL NOT NULL, cost REAL NOT NULL,                               -- unit sale rate and unit purchase rate
+  section TEXT, supplier TEXT, brand TEXT
 );
-CREATE INDEX IF NOT EXISTS sales_org_day ON sales(org_id, day);
--- Clearance: one row per purchase lot (barcode). tier 0 = not in a clearance action yet.
+CREATE INDEX IF NOT EXISTS sales_org_day ON sales_lines(org_id, day);
+CREATE INDEX IF NOT EXISTS sales_org_barcode ON sales_lines(org_id, barcode);
+
+-- Clearance state lives on the lot. qty is the latest known stock (0 once sold out).
 CREATE TABLE IF NOT EXISTS clearance_actions (
   id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id),
   stage INTEGER NOT NULL, section TEXT NOT NULL, supplier TEXT NOT NULL,
-  discount REAL, units INTEGER NOT NULL, cost REAL NOT NULL, target_cash REAL NOT NULL,
+  discount REAL, units REAL NOT NULL, cost REAL NOT NULL, target_cash REAL NOT NULL,
   applied_on TEXT NOT NULL, applied_by TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS lots (
   id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id),
   barcode TEXT NOT NULL, section TEXT NOT NULL, product TEXT NOT NULL, brand TEXT NOT NULL,
-  supplier TEXT NOT NULL, size TEXT, mrp REAL NOT NULL, cost REAL NOT NULL, qty INTEGER NOT NULL,
+  supplier TEXT NOT NULL, size TEXT, mrp REAL NOT NULL, cost REAL NOT NULL, qty REAL NOT NULL DEFAULT 0,
   purchased TEXT NOT NULL, last_sale TEXT,
   tier INTEGER NOT NULL DEFAULT 0, tier_since TEXT, action_id INTEGER REFERENCES clearance_actions(id),
   UNIQUE (org_id, barcode)
 );
 CREATE INDEX IF NOT EXISTS lots_org ON lots(org_id, qty);
+
+-- One summary row per stock file, so the stock trend survives even though only the latest lot-level stock is kept.
+CREATE TABLE IF NOT EXISTS stock_snapshots (
+  org_id INTEGER NOT NULL REFERENCES orgs(id), snap TEXT NOT NULL,
+  lots INTEGER NOT NULL, units REAL NOT NULL, cost REAL NOT NULL, aged_cost REAL NOT NULL, stuck_cost REAL NOT NULL,
+  import_id INTEGER, PRIMARY KEY (org_id, snap)
+);
 `;
-db.exec(SCHEMA);
+
+function migrate() {
+  const v = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  if (v !== SCHEMA_VERSION) {
+    db.exec("PRAGMA foreign_keys = OFF");
+    for (const t of TABLES) db.exec(`DROP TABLE IF EXISTS ${t}`);
+    db.exec("PRAGMA foreign_keys = ON");
+    db.exec(SCHEMA);
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  } else db.exec(SCHEMA);
+}
+migrate();
 
 export function resetDb() {
-  db.exec(
-    "DROP TABLE IF EXISTS lots; DROP TABLE IF EXISTS clearance_actions; DROP TABLE IF EXISTS sales; DROP TABLE IF EXISTS items; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS orgs;",
-  );
+  db.exec("PRAGMA foreign_keys = OFF");
+  for (const t of TABLES) db.exec(`DROP TABLE IF EXISTS ${t}`);
+  db.exec("PRAGMA foreign_keys = ON");
   db.exec(SCHEMA);
 }
 
-export function all<T>(sql: string, ...params: (string | number | null)[]): T[] {
+type Param = string | number | null;
+export function all<T>(sql: string, ...params: Param[]): T[] {
   return db.prepare(sql).all(...params) as T[];
 }
-export function one<T>(sql: string, ...params: (string | number | null)[]): T | undefined {
+export function one<T>(sql: string, ...params: Param[]): T | undefined {
   return db.prepare(sql).get(...params) as T | undefined;
 }
-export function run(sql: string, ...params: (string | number | null)[]) {
+export function run(sql: string, ...params: Param[]) {
   return db.prepare(sql).run(...params);
 }

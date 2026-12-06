@@ -5,9 +5,10 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { all, one, run } from "./db.ts";
-import { DEMO_USERS, seedIfEmpty, seedLotsIfEmpty } from "./seed.ts";
-import { orgMetrics } from "./metrics.ts";
-import { applyBatch, batchCsv, batchLots, clearanceView, GST, LADDER } from "./clearance.ts";
+import { DEMO_USERS, seedIfEmpty } from "./seed.ts";
+import { orgSummary } from "./reports.ts";
+import { mountOrgPages } from "./pages.ts";
+import type { Org } from "./pages.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SESSION_MS = 8 * 3600 * 1000;
@@ -16,9 +17,7 @@ const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 
 interface Auth { id: number; email: string; name: string; role: "admin" | "user"; orgId: number | null; csrf: string; tokenHash: string }
-interface Org { id: number; name: string; city: string }
 
-seedLotsIfEmpty();
 if (seedIfEmpty()) {
   console.log("Seeded sample data. Demo logins:");
   for (const u of DEMO_USERS) console.log(`  ${u.role.padEnd(5)} ${u.email}  ${u.pw}`);
@@ -39,6 +38,8 @@ app.use((_req, res, next) => {
 
 const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 app.locals.money = (n: number) => "₹" + inr.format(Math.round(n));
+app.locals.short = (n: number) => { const a = Math.abs(n), s = n < 0 ? "-" : ""; return a >= 1e7 ? `${s}₹${(a / 1e7).toFixed(2)} Cr` : a >= 1e5 ? `${s}₹${(a / 1e5).toFixed(1)} L` : s + "₹" + inr.format(Math.round(a)); };
+app.locals.pct = (n: number | null | undefined, d = 0) => (n == null ? "—" : (n * 100).toFixed(d) + "%");
 app.locals.num = (n: number, d = 0) => n.toLocaleString("en-IN", { maximumFractionDigits: d });
 
 function cookies(req: Request): Record<string, string> {
@@ -63,7 +64,7 @@ app.use((req, res, next) => {
 
 // CSRF: every authenticated POST must carry the session's token.
 app.use((req, res, next) => {
-  if (req.method === "POST" && res.locals.auth && req.path !== "/login" && req.body?._csrf !== res.locals.auth.csrf) {
+  if (req.method === "POST" && res.locals.auth && req.path !== "/login" && !req.is("multipart/form-data") && req.body?._csrf !== res.locals.auth.csrf) {
     res.status(403).send("Invalid CSRF token");
     return;
   }
@@ -101,26 +102,12 @@ app.post("/logout", requireLogin, (_req, res) => {
   res.redirect("/login");
 });
 
-// ---- customer dashboard: a user only ever sees their own org (org id comes from the session, never the URL) ----
-app.get("/", requireLogin, (_req, res) => {
-  const auth: Auth = res.locals.auth;
-  if (auth.role === "admin") return void res.redirect("/admin");
-  const org = one<Org>("SELECT * FROM orgs WHERE id=?", auth.orgId);
-  if (!org) return void res.status(404).render("error", { message: "Your account isn't linked to a company yet." });
-  res.render("dashboard", { org, m: orgMetrics(org.id), adminView: false, base: "" });
-});
-
 // ---- admin ----
 app.get("/admin", requireLogin, requireAdmin, (req, res) => {
-  const orgs = all<Org>("SELECT * FROM orgs ORDER BY name").map((o) => ({ ...o, kpi: orgMetrics(o.id).kpi }));
+  const orgs = all<Org>("SELECT * FROM orgs ORDER BY name").map((o) => ({ ...o, kpi: orgSummary(o.id) }));
   const users = all<{ id: number; email: string; name: string; role: string; org_name: string | null }>(
     "SELECT u.id,u.email,u.name,u.role,o.name org_name FROM users u LEFT JOIN orgs o ON o.id=u.org_id ORDER BY u.role,u.email");
   res.render("admin", { orgs, users, msg: req.query.msg ?? null, err: req.query.err ?? null });
-});
-app.get("/admin/orgs/:id", requireLogin, requireAdmin, (req, res) => {
-  const org = one<Org>("SELECT * FROM orgs WHERE id=?", Number(req.params.id));
-  if (!org) return void res.status(404).render("error", { message: "Company not found." });
-  res.render("dashboard", { org, m: orgMetrics(org.id), adminView: true, base: `/admin/orgs/${org.id}` });
 });
 app.post("/admin/orgs", requireLogin, requireAdmin, (req, res) => {
   const name = String(req.body.name ?? "").trim();
@@ -147,35 +134,12 @@ app.post("/admin/users/:id/delete", requireLogin, requireAdmin, (req, res) => {
   res.redirect("/admin?msg=" + encodeURIComponent("User removed."));
 });
 
-// ---- clearance: the same handlers serve a customer (own org from session) and an admin (org from the URL) ----
-function clearanceRoutes(prefix: string, resolve: (req: Request, res: Response) => Org | undefined, guard: (req: Request, res: Response, next: NextFunction) => void) {
-  const base = (org: Org) => (prefix ? `/admin/orgs/${org.id}` : "");
-  const path_ = prefix + "/clearance";
-  app.get(path_, requireLogin, guard, (req, res) => {
-    const org = resolve(req, res); if (!org) return void res.status(404).render("error", { message: "Company not found." });
-    res.render("clearance", { org, v: clearanceView(org.id), adminView: !!prefix, base: base(org), ladder: LADDER, gst: GST, msg: req.query.msg ?? null });
-  });
-  app.get(path_ + "/export", requireLogin, guard, (req, res) => {
-    const org = resolve(req, res); if (!org) return void res.status(404).render("error", { message: "Company not found." });
-    const lots = batchLots(org.id, String(req.query.key ?? ""));
-    if (!lots.length) return void res.status(404).render("error", { message: "That batch no longer exists. It may already have been applied." });
-    const name = `clearance-${lots[0].stage}-${lots[0].section}-${lots[0].supplier}`.replace(/[^A-Za-z0-9-]+/g, "_");
-    res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="${name}.csv"`);
-    res.send(batchCsv(lots));
-  });
-  app.post(path_ + "/apply", requireLogin, guard, (req, res) => {
-    const org = resolve(req, res); if (!org) return void res.status(404).render("error", { message: "Company not found." });
-    const r = applyBatch(org.id, String(req.body.key ?? ""), res.locals.auth.email);
-    const msg = r ? `Recorded: ${r.lots} lots moved up the ladder. Export the CSV to reprice them in your billing software.` : "That batch is no longer open. It may already have been applied.";
-    res.redirect(`${base(org)}/clearance?msg=${encodeURIComponent(msg)}`);
-  });
-}
-const userOrg = (_req: Request, res: Response) => res.locals.auth.orgId ? one<Org>("SELECT * FROM orgs WHERE id=?", res.locals.auth.orgId) : undefined;
+// ---- company pages: customers see their own company (from the session); admins pick one in the URL ----
+const userOrg = (_req: Request, res: Response) => (res.locals.auth.orgId ? one<Org>("SELECT * FROM orgs WHERE id=?", res.locals.auth.orgId) : undefined);
 const adminOrg = (req: Request) => one<Org>("SELECT * FROM orgs WHERE id=?", Number(req.params.id));
 const customerOnly = (_req: Request, res: Response, next: NextFunction) => (res.locals.auth.role === "user" ? next() : res.redirect("/admin"));
-clearanceRoutes("", userOrg, customerOnly);
-clearanceRoutes("/admin/orgs/:id", adminOrg, requireAdmin);
+mountOrgPages(app, { prefix: "", resolve: userOrg, guard: customerOnly, requireLogin });
+mountOrgPages(app, { prefix: "/admin/orgs/:id", resolve: adminOrg, guard: requireAdmin, requireLogin });
 
 app.use((_req, res) => res.status(404).render("error", { message: "Page not found." }));
 

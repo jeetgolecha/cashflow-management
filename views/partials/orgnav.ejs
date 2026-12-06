@@ -1,0 +1,6 @@
+<%
+  const tabs = [['overview', 'Overview', ''], ['buy-plan', 'Buy plan', '/buy-plan'], ['suppliers', 'Suppliers', '/suppliers'], ['clearance', 'Clearance', '/clearance'], ['imports', 'Import data', '/imports']];
+%>
+<nav class="tabs" aria-label="Company sections">
+  <% tabs.forEach(t => { %><a class="<%= tab === t[0] ? 'on' : '' %>" href="<%= (base + t[2]) || '/' %>"><%= t[1] %></a><% }) %>
+</nav>

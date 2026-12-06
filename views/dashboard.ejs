@@ -1,79 +1,72 @@
 <%- include('partials/head', { title: org.name }) %>
+<% const k = m.kpi, has = m.span.salesLines > 0 || m.span.stockFiles > 0; %>
 <section class="hero">
   <div class="wrap">
     <div class="hero-head">
       <span class="eyebrow">Cash flow overview</span>
       <h1><%= org.name %></h1>
-      <p><%= org.city || '' %> · stock position as of today, sales over the last 28 days</p>
+      <% if (has) { %><p>Stock as of <%= m.asOf %> · sales through <%= m.through %></p><% } else { %><p>No data yet. Import your Quanto files to see where your cash is.</p><% } %>
       <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
     </div>
+    <%- include('partials/orgnav') %>
+    <% if (has) { %>
     <div class="kpis">
-      <div class="kpi"><span>Inventory at cost</span><b><%= money(m.kpi.inventory) %></b></div>
-      <div class="kpi bad"><span>Cash trapped in dead &amp; excess stock</span><b><%= money(m.kpi.trapped) %></b><small><%= m.kpi.inventory ? Math.round(m.kpi.trapped / m.kpi.inventory * 100) : 0 %>% of inventory</small></div>
-      <div class="kpi"><span>Items at stock-out risk</span><b><%= m.kpi.atRisk %></b><small>cover shorter than lead time + 7 days</small></div>
-      <div class="kpi"><span>Suggested buy this week</span><b><%= money(m.kpi.reorderCash) %></b><small>only items that are moving</small></div>
-      <div class="kpi"><span>Inventory turns (annualised)</span><b><%= num(m.kpi.turns, 1) %>×</b></div>
+      <div class="kpi"><span>Stock at cost</span><b><%= short(k.stock) %></b><small><%= num(k.lots) %> lots · <%= num(k.units) %> units</small></div>
+      <div class="kpi bad"><span>Stuck stock (old and not selling)</span><b><%= short(k.stuck) %></b><small><%= k.stock ? Math.round(k.stuck / k.stock * 100) : 0 %>% of stock · see Clearance</small></div>
+      <div class="kpi"><span>Days of stock cover</span><b><%= k.cover == null ? '—' : Math.round(k.cover) %></b><small>stock ÷ cost of sales, last 90 days</small></div>
+      <div class="kpi"><span>Gross margin, last 12 months</span><b><%= pct(k.gm12, 1) %></b><small>on net sales, after discounts</small></div>
+      <div class="kpi"><span>Stock older than 180 days</span><b><%= short(k.aged) %></b><small><%= k.stock ? Math.round(k.aged / k.stock * 100) : 0 %>% of stock</small></div>
     </div>
+    <% } %>
   </div>
 </section>
 <main class="wrap">
-<section class="grid2">
-  <div class="card"><span class="eyebrow dark">Stock health</span><h2>Where the inventory money sits</h2>
-    <div class="chart"><canvas id="statusChart" aria-label="Inventory value by status"></canvas></div></div>
-  <div class="card"><span class="eyebrow dark">Demand</span><h2>Weekly sales (₹)</h2>
-    <div class="chart"><canvas id="weeklyChart" aria-label="Weekly sales"></canvas></div></div>
-</section>
-
+<% if (!has) { %>
+  <section class="card empty"><span class="eyebrow dark">Get started</span><h2>Import your first files</h2>
+    <p>Upload this month's Quanto <b>sales</b> report and your latest <b>stock</b> report. Reports appear here as soon as they are read.</p>
+    <p><a class="btn-sm" href="<%= base %>/imports">Go to Import data →</a></p></section>
+<% } else { %>
 <%
-  const trapped = m.items.filter(i => i.status === 'dead' || i.status === 'overstocked').sort((a,b) => b.trapped - a.trapped);
-  const reorder = m.items.filter(i => i.suggestQty > 0).sort((a,b) => (a.cover ?? 0) - (b.cover ?? 0));
+  const daysOld = Math.floor((Date.parse(today) - Date.parse(m.asOf)) / 864e5);
 %>
-<section class="card callout">
-  <div><span class="eyebrow dark">Clearance plan</span><h2>Turn stuck stock into cash</h2><p class="muted">Aged lots, a markdown ladder and a price that never drops below cost.</p></div>
-  <a class="btn-sm" href="<%= base %>/clearance">Open clearance plan →</a>
+<% if (!m.span.stockDate) { %><p class="alert warn">No stock report imported yet. Stock and clearance numbers need one. <a href="<%= base %>/imports">Import data</a></p>
+<% } else if (daysOld > 40) { %><p class="alert warn">Your latest stock report is from <%= m.asOf %> (<%= daysOld %> days ago). Upload this month's files to refresh these reports. <a href="<%= base %>/imports">Import data</a></p><% } %>
+
+<section class="grid2">
+  <div class="card"><span class="eyebrow dark">Sales</span><h2>Net sales and margin by month</h2>
+    <div class="chart"><canvas id="monthChart" aria-label="Net sales by month"></canvas></div>
+    <p class="muted small">Partial months (first and last in your data) are shown lighter.</p></div>
+  <div class="card"><span class="eyebrow dark">Stock</span><h2>Stock at cost over time</h2>
+    <div class="chart"><canvas id="trendChart" aria-label="Stock over time"></canvas></div>
+    <p class="muted small">One point per stock report you have imported.</p></div>
 </section>
-<section class="card">
-  <span class="eyebrow dark">Free the cash</span>
-  <h2>Dead &amp; overstocked: stop buying</h2>
-  <% if (!trapped.length) { %><p class="muted">Nothing stuck. 🎉</p><% } else { %>
-  <div class="scroll"><table>
-    <thead><tr><th>Item</th><th>Brand</th><th class="r">On hand (m)</th><th class="r">Stock value</th><th class="r">Cover (days)</th><th class="r">Days since last sale</th><th class="r">Cash trapped</th><th>Suggested action</th></tr></thead>
-    <tbody><% trapped.forEach(i => { %>
-      <tr><td><%= i.label %> <span class="tag <%= i.status %>"><%= i.status %></span></td><td><%= i.brand %></td>
-        <td class="r"><%= num(i.onHand) %></td><td class="r"><%= money(i.stockValue) %></td>
-        <td class="r"><%= i.cover === null ? '∞' : num(i.cover) %></td>
-        <td class="r"><%= i.daysSinceSale === null ? '—' : i.daysSinceSale %></td>
-        <td class="r strong"><%= money(i.trapped) %></td><td><%= i.action %></td></tr>
-    <% }) %></tbody></table></div><% } %>
+
+<section class="grid2">
+  <div class="card"><span class="eyebrow dark">Age</span><h2>How old is the stock?</h2>
+    <div class="chart"><canvas id="ageChart" aria-label="Stock by age"></canvas></div></div>
+  <div class="card callout" style="flex-direction:column;align-items:stretch;justify-content:center">
+    <span class="eyebrow dark">Next steps</span>
+    <div><h2>What to do with this</h2>
+      <p><a href="<%= base %>/buy-plan"><b>Buy plan</b></a>: how much to buy next cycle, by section, price band and supplier.</p>
+      <p><a href="<%= base %>/suppliers"><b>Suppliers</b></a>: who sells through and who leaves you holding stock.</p>
+      <p><a href="<%= base %>/clearance"><b>Clearance</b></a>: <%= short(k.stuck) %> of stuck stock and a markdown plan that never goes below cost.</p></div>
+  </div>
 </section>
 
 <section class="card">
-  <span class="eyebrow dark">Next purchase</span>
-  <h2>Buy list: only what's moving</h2>
-  <% if (!reorder.length) { %><p class="muted">No purchases needed right now.</p><% } else { %>
+  <span class="eyebrow dark">By section</span><h2>Where the stock sits</h2>
   <div class="scroll"><table>
-    <thead><tr><th>Item</th><th>Brand</th><th class="r">On hand (m)</th><th class="r">Sells / day (m)</th><th class="r">Cover (days)</th><th class="r">Lead time</th><th class="r">Suggested qty (m)</th><th class="r">Cost</th></tr></thead>
-    <tbody><% reorder.forEach(i => { %>
-      <tr><td><%= i.label %> <% if (i.status === 'reorder') { %><span class="tag reorder">reorder now</span><% } %></td><td><%= i.brand %></td>
-        <td class="r"><%= num(i.onHand) %></td><td class="r"><%= num(i.velocity, 1) %></td><td class="r"><%= num(i.cover ?? 0, 1) %></td>
-        <td class="r"><%= i.leadDays %> d</td><td class="r strong"><%= num(i.suggestQty) %></td><td class="r"><%= money(i.suggestCost) %></td></tr>
-    <% }) %></tbody></table></div><% } %>
-</section>
-
-<section class="card">
-  <span class="eyebrow dark">Suppliers</span>
-  <h2>Brand scorecard: who earns their shelf space?</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Brand</th><th class="r">Inventory (cost)</th><th class="r">Trapped</th><th class="r">Return per ₹ of stock*</th><th>Verdict</th></tr></thead>
-    <tbody><% m.brands.forEach(b => { %>
-      <tr><td><%= b.brand %></td><td class="r"><%= money(b.inv) %></td><td class="r"><%= money(b.trapped) %> (<%= Math.round(b.trappedPct * 100) %>%)</td>
-        <td class="r"><%= num(b.gmroi, 1) %>×</td><td><span class="tag v-<%= b.verdict.replace(' ', '').toLowerCase() %>"><%= b.verdict %></span></td></tr>
+    <thead><tr><th>Section</th><th class="r">Stock at cost</th><th class="r">Share</th><th class="r">Older than 180 days</th><th class="r">Stuck</th><th class="r">Days of cover</th><th class="r">Margin, 12 mo</th></tr></thead>
+    <tbody><% m.sections.slice(0, 20).forEach(s => { %>
+      <tr><td><%= s.section %></td><td class="r"><%= short(s.stock) %></td>
+        <td class="r"><%= k.stock ? Math.round(s.stock / k.stock * 100) : 0 %>%</td>
+        <td class="r"><%= short(s.aged) %></td><td class="r strong"><%= short(s.stuck) %></td>
+        <td class="r"><%= s.cover == null ? '—' : Math.round(s.cover) %></td><td class="r"><%= pct(s.gm, 1) %></td></tr>
     <% }) %></tbody></table></div>
-  <p class="muted small">* Annualised gross margin from the last 28 days of sales ÷ money tied up in that brand's stock.</p>
 </section>
-
-</main>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script type="application/json" id="chart-data"><%- JSON.stringify({ byStatus: m.byStatus, weekly: m.weekly }).replace(/</g, '\\u003c') %></script>
+<script type="application/json" id="chart-data"><%- JSON.stringify({ months: m.months, trend: m.trend, ages: m.ages }).replace(/</g, '\\u003c') %></script>
 <script src="/static/charts.js"></script>
+<% } %>
+</main>
 <%- include('partials/foot') %>

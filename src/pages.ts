@@ -1,0 +1,117 @@
+/**
+ * Company pages. The same handlers serve a customer (company taken from the session, never the URL) and an
+ * admin (company taken from the URL), so each page exists once.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { Express, NextFunction, Request, Response } from "express";
+import multer from "multer";
+import { all, one } from "./db.ts";
+import { applyBatch, batchCsv, batchLots, clearanceView, GST, LADDER } from "./clearance.ts";
+import { startImport } from "./importer.ts";
+import { snapshotDateFromName } from "./quanto.ts";
+import { buyPlan, DEFAULT_COVER, overview, planCsv, scorecards } from "./reports.ts";
+
+export interface Org { id: number; name: string; city: string | null }
+type Resolve = (req: Request, res: Response) => Org | undefined;
+type Guard = (req: Request, res: Response, next: NextFunction) => void;
+
+const UPLOAD_DIR = path.join(os.tmpdir(), "cashflow-uploads");
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const MAX_FILE_MB = 80;
+const upload = multer({
+  dest: UPLOAD_DIR,
+  limits: { fileSize: MAX_FILE_MB * 1024 * 1024, files: 40, fields: 10 },
+  fileFilter: (_req, file, cb) => (/\.xlsx$/i.test(file.originalname) ? cb(null, true) : cb(new Error(`"${file.originalname}" isn't an .xlsx file. In Quanto, export the report to Excel (.xlsx).`))),
+});
+
+/** xlsx files are zip archives; anything else with an .xlsx name is not what it claims to be. */
+function looksLikeXlsx(file: string) {
+  const fd = fs.openSync(file, "r"); const b = Buffer.alloc(4);
+  try { fs.readSync(fd, b, 0, 4, 0); } finally { fs.closeSync(fd); }
+  return b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
+}
+
+const num = (v: unknown, d: number, lo: number, hi: number) => { const n = Number(v); return Number.isFinite(n) && v !== "" && v != null ? Math.min(hi, Math.max(lo, n)) : d; };
+const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+
+export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolve; guard: Guard; requireLogin: Guard }) {
+  const { prefix, resolve, guard, requireLogin } = o;
+  const admin = !!prefix;
+  const base = (org: Org) => (admin ? `/admin/orgs/${org.id}` : "");
+  const notFound = (res: Response) => res.status(404).render("error", { message: "Company not found." });
+  const page = (sub: string, h: (org: Org, req: Request, res: Response) => void) =>
+    app.get(prefix + sub || "/", requireLogin, guard, (req, res) => { const org = resolve(req, res); if (!org) return void notFound(res); h(org, req, res); });
+  const common = (org: Org, tab: string) => ({ org, adminView: admin, base: base(org), tab });
+
+  page("", (org, _req, res) => res.render("dashboard", { ...common(org, "overview"), m: overview(org.id), today: new Date().toISOString().slice(0, 10) }));
+
+  page("/suppliers", (org, req, res) => {
+    const by = ["supplier", "brand", "section"].includes(String(req.query.by)) ? String(req.query.by) as "supplier" | "brand" | "section" : "supplier";
+    const sc = scorecards(org.id), all_ = req.query.all === "1";
+    const rows = sc[by].filter((r) => all_ || r.verdict !== "Too little data");
+    res.render("suppliers", { ...common(org, "suppliers"), sc, by, rows: rows.slice(0, 150), total: rows.length, showAll: all_ });
+  });
+
+  page("/buy-plan", (org, req, res) => {
+    const uplift = num(req.query.adjust, 0, -80, 200) / 100, cover = num(req.query.cover, DEFAULT_COVER, 30, 180);
+    res.render("buyplan", { ...common(org, "buy-plan"), plan: buyPlan(org.id, uplift, cover), adjust: Math.round(uplift * 100), cover, defaultCover: DEFAULT_COVER });
+  });
+  app.get(prefix + "/buy-plan/export", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    const plan = buyPlan(org.id, num(req.query.adjust, 0, -80, 200) / 100, num(req.query.cover, DEFAULT_COVER, 30, 180));
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="buy-plan-${plan.through}.csv"`);
+    res.send(planCsv(plan));
+  });
+
+  // ---- clearance ----
+  page("/clearance", (org, req, res) => res.render("clearance", { ...common(org, "clearance"), v: clearanceView(org.id), ladder: LADDER, gst: GST, msg: req.query.msg ?? null }));
+  app.get(prefix + "/clearance/export", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    const lots = batchLots(org.id, String(req.query.key ?? ""));
+    if (!lots.length) return void res.status(404).render("error", { message: "That batch no longer exists. It may already have been applied." });
+    const name = `clearance-${lots[0].stage}-${lots[0].section}-${lots[0].supplier}`.replace(/[^A-Za-z0-9-]+/g, "_");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${name}.csv"`);
+    res.send(batchCsv(lots));
+  });
+  app.post(prefix + "/clearance/apply", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    const r = applyBatch(org.id, String(req.body.key ?? ""), res.locals.auth.email);
+    const msg = r ? `Recorded: ${r.lots} lots moved up the ladder. Export the CSV to reprice them in your billing software.` : "That batch is no longer open. It may already have been applied.";
+    res.redirect(`${base(org)}/clearance?msg=${encodeURIComponent(msg)}`);
+  });
+
+  // ---- imports ----
+  const importsPage = (org: Org, res: Response, extra: { msg?: string | null; err?: string | null } = {}) => {
+    const list = all<{ id: number; filename: string; kind: string | null; status: string; rows_read: number; rows_loaded: number; rows_rejected: number; period_from: string | null; period_to: string | null; message: string | null; rejects: string | null; uploaded_by: string; created_at: number }>(
+      "SELECT * FROM imports WHERE org_id=? ORDER BY id DESC LIMIT 60", org.id);
+    const busy = list.some((i) => i.status === "queued" || i.status === "running");
+    const cov = one<{ a: string | null; b: string | null }>("SELECT MIN(day) a, MAX(day) b FROM sales_lines WHERE org_id=?", org.id);
+    const snaps = all<{ snap: string }>("SELECT snap FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 6", org.id).map((s) => s.snap);
+    res.render("imports", { ...common(org, "imports"), list: list.map((i) => ({ ...i, rejectList: i.rejects ? JSON.parse(i.rejects) as { row: number; reason: string }[] : [] })), busy, cov, snaps, msg: extra.msg ?? null, err: extra.err ?? null, maxMb: MAX_FILE_MB });
+  };
+  page("/imports", (org, req, res) => importsPage(org, res, { msg: req.query.msg as string | undefined }));
+
+  app.post(prefix + "/imports", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    // The global CSRF check can't read a multipart body, so it is checked here once the form has been parsed.
+    upload.array("files", 40)(req, res, (err?: unknown) => {
+      const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+      const drop = () => files.forEach((f) => fs.rm(f.path, { force: true }, () => {}));
+      if (req.body?._csrf !== res.locals.auth.csrf) { drop(); return void res.status(403).send("Invalid CSRF token"); }
+      if (err) { drop(); const m = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE" ? `A file is larger than ${MAX_FILE_MB} MB. Export it as smaller date ranges and try again.` : err instanceof Error ? err.message : "Upload failed."; return void importsPage(org, res, { err: m }); }
+      if (!files.length) return void importsPage(org, res, { err: "Choose at least one .xlsx file." });
+      const bad = files.find((f) => !looksLikeXlsx(f.path));
+      if (bad) { drop(); return void importsPage(org, res, { err: `"${bad.originalname}" isn't a real Excel (.xlsx) file.` }); }
+      const stockDate = isDate(req.body.stock_date) ? req.body.stock_date : null;
+      const named = files.map((f) => ({ path: f.path, name: path.basename(Buffer.from(f.originalname, "latin1").toString("utf8")).slice(0, 200) }));
+      startImport(org.id, res.locals.auth.email, named, stockDate);
+      res.redirect(`${base(org)}/imports?msg=${encodeURIComponent(`${files.length} file${files.length > 1 ? "s" : ""} received. They are being read now. This page refreshes by itself.`)}`);
+    });
+  });
+}
+
+export { snapshotDateFromName };

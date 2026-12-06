@@ -1,0 +1,93 @@
+<%- include('partials/head', { title: 'Buy plan · ' + org.name }) %>
+<%
+  const allBuys = plan.plans.filter(p => p.action === 'Buy'), buys = allBuys.filter(p => p.amount >= plan.total * 0.02), small = allBuys.filter(p => p.amount < plan.total * 0.02), others = plan.plans.filter(p => p.action !== 'Buy');
+  const tag = { Buy: 'v-scaleup', Hold: 'v-hold', 'Trial only': 'overstocked' };
+  const q = (extra) => base + '/buy-plan' + extra;
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Next purchase cycle</span>
+      <h1>What and how much to buy</h1>
+      <p><%= org.name %> · plan for the 30 days after <%= plan.asOf %>, built from your own sales and stock.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <div class="kpis four">
+      <div class="kpi"><span>Suggested buying, next 30 days</span><b><%= short(plan.total) %></b><small>at cost, across <%= allBuys.length %> sections</small></div>
+      <div class="kpi"><span>You usually buy per month</span><b><%= short(plan.monthlyBuy) %></b><small>average of the last 12 months</small></div>
+      <div class="kpi"><span>Stock cover target</span><b><%= Math.round(plan.targetCover) %> days</b><small>you typically carry <%= plan.typicalCover ? Math.round(plan.typicalCover) : '—' %></small></div>
+      <div class="kpi"><span>Fresh-lot minimum</span><b><%= Math.round(plan.floorShare * 100) %>%</b><small>of sales should come from new lots</small></div>
+    </div>
+  </div>
+</section>
+<main class="wrap">
+<% if (!plan.enough) { %>
+  <section class="card empty"><span class="eyebrow dark">Not enough history yet</span><h2>We need more purchases to plan from</h2>
+    <p>The plan needs several months of sales and purchases, with at least one stock report. Import more and this page fills in.</p>
+    <p><a class="btn-sm" href="<%= base %>/imports">Import data →</a></p></section>
+<% } else { %>
+<section class="card">
+  <span class="eyebrow dark">Your assumptions</span><h2>Adjust the plan</h2>
+  <form method="get" action="<%= base %>/buy-plan" class="formrow">
+    <label>Target stock cover (days)<input type="number" name="cover" value="<%= cover %>" min="30" max="180" step="5"></label>
+    <label>Sales adjustment (%)<input type="number" name="adjust" value="<%= adjust %>" min="-80" max="200" step="5"></label>
+    <button class="primary sm">Recalculate</button>
+    <a class="btn-sm" href="<%= base %>/buy-plan/export?cover=<%= cover %>&adjust=<%= adjust %>">Download CSV</a>
+  </form>
+  <p class="muted small">Sales are forecast from the last 90 days. <b>Use the adjustment for the season ahead</b>: if the last 90 days included a festival, enter a negative number; if a festival is coming, enter a positive one. Seasonality isn't applied automatically until there are two full years of data, because festival dates move and one prior year can mislead.
+    <%= defaultCover !== cover ? 'Default cover is ' + defaultCover + ' days.' : '' %></p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">By section</span><h2>Buy this much, here</h2>
+  <% buys.forEach(p => { %>
+    <div class="plan-row">
+      <div class="plan-head">
+        <div><b><%= p.section %></b> <span class="tag <%= tag[p.action] %>"><%= p.action %></span></div>
+        <div class="plan-amt"><%= short(p.amount) %> <span class="muted small">≈ <%= num(p.units) %> pieces</span></div>
+      </div>
+      <p class="muted small" style="margin:4px 0 0"><%= p.reason %></p>
+      <details class="more"><summary>Price bands and suppliers</summary>
+        <div class="split">
+          <div><h3>Price bands (sale rate)</h3>
+            <table><tbody><% p.bands.forEach(b => { %><tr><td><%= b.name %></td><td class="r"><%= Math.round(b.share * 100) %>%</td><td class="r"><%= short(b.amount) %></td><td class="muted small"><%= b.note || '' %></td></tr><% }) %></tbody></table></div>
+          <div><h3>Where to place it</h3>
+            <% if (p.suppliers.length) { %><table><tbody><% p.suppliers.forEach(s => { %><tr><td><%= s.name %></td><td class="r"><%= Math.round(s.share * 100) %>%</td><td class="r"><%= short(s.amount) %></td></tr><% }) %></tbody></table><% } else { %><p class="muted small">Not enough supplier history in this section.</p><% } %>
+            <% if (p.avoid.length) { %><p class="small"><b>Go easy on:</b> <%= p.avoid.join(', ') %> <span class="muted">(low sell-through)</span></p><% } %></div>
+        </div>
+      </details>
+    </div>
+  <% }) %>
+  <% if (!allBuys.length) { %><p class="muted">Nothing needs buying right now.</p><% } %>
+  <% if (small.length) { %><details class="more"><summary><%= small.length %> smaller sections, <%= short(small.reduce((a, p) => a + p.amount, 0)) %> in total</summary>
+    <div class="scroll"><table><thead><tr><th>Section</th><th class="r">Buy</th><th class="r">≈ Pieces</th><th>Why</th></tr></thead>
+    <tbody><% small.forEach(p => { %><tr><td><%= p.section %></td><td class="r strong"><%= short(p.amount) %></td><td class="r"><%= num(p.units) %></td><td class="small"><%= p.reason %></td></tr><% }) %></tbody></table></div></details><% } %>
+</section>
+
+<% if (others.length) { %>
+<section class="card">
+  <span class="eyebrow dark">Not buying</span><h2>Hold these back</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Section</th><th>Plan</th><th class="r">Sellable stock</th><th class="r">Days of cover</th><th>Why</th></tr></thead>
+    <tbody><% others.slice(0, 40).forEach(p => { %>
+      <tr><td><%= p.section %></td><td><span class="tag <%= tag[p.action] %>"><%= p.action %></span></td><td class="r"><%= short(p.usableStock) %></td>
+        <td class="r"><%= p.cover == null ? '—' : Math.round(p.cover) %></td><td class="small"><%= p.reason %></td></tr>
+    <% }) %></tbody></table></div>
+</section>
+<% } %>
+
+<section class="card">
+  <span class="eyebrow dark">How this is worked out</span><h2>The method, and its limits</h2>
+  <ol class="steps">
+    <li><b>Next 30 days' sales</b> = your average daily cost of sales over the last 90 days × 30, then your adjustment.</li>
+    <li><b>Sellable stock</b> = stock at cost, leaving out stuck stock (older than 180 days with no sale for 90 days). That stock isn't counted on to sell.</li>
+    <li><b>Budget</b> = expected sales + the stock you want at the end (target cover × daily sales) − sellable stock.</li>
+    <li><b>Fresh-lot minimum</b>: new lots drive a large share of your sales, so each section keeps buying at least enough to supply <%= Math.round(plan.floorShare * 100) %>% of its sales from lots under 30 days old (about half of your own usual share). Only about <%= Math.round(plan.defaultS30 * 100) %>% of a new lot's value sells in its first month, so that takes more buying than the sales it supplies.</li>
+    <li><b>Price bands and suppliers</b> follow what you buy now, tilted toward bands and suppliers whose lots sell through faster. The ₹2,000+ band is never raised above your usual share, and suppliers scored "Cut back" are left out.</li>
+  </ol>
+  <p class="muted small">This is a planning guide from your own history, not a forecast guarantee. It does not know about supplier minimums, lead times, cash on hand or what is already on order. Compare it with your own judgement before placing orders.</p>
+</section>
+<% } %>
+</main>
+<%- include('partials/foot') %>
