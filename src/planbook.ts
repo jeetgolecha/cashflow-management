@@ -38,6 +38,7 @@ export async function planWorkbook(plan: Plan, tips: TipsResult, o: { company: s
   s.getCell("A1").value = `Buy plan: ${o.company}`; s.getCell("A1").font = { bold: true, size: 16 };
   s.getCell("A2").value = `For the 30 days after ${plan.asOf}. Amounts are at cost, before tax.`;
   s.getCell("A3").value = `Target stock cover ${o.cover} days · sales adjustment ${o.adjust >= 0 ? "+" : ""}${o.adjust}% · the coming season is included automatically`;
+  if (plan.staleStock) { s.getCell("A4").value = `Careful: the stock report is dated ${plan.staleStock.stockDate} but sales run to ${plan.staleStock.salesTo}. Buying since then is not counted as stock, so amounts may be too high.`; s.getCell("A4").font = { bold: true, color: { argb: "FFB02A00" } }; }
   s.getCell("A2").font = s.getCell("A3").font = { color: { argb: GREY } };
   header(s, 5, ["Section", "Plan", "Buy this much (₹)", "About (pieces)", "Price range to buy", "Where to place it", "Days of sellable stock now", "Expected sales, next 30 days (₹ at cost)", "Sellable stock now (₹)", "Why, and what to go easy on"]);
   let r = 6;
@@ -75,7 +76,7 @@ export async function planWorkbook(plan: Plan, tips: TipsResult, o: { company: s
   const b = wb.addWorksheet("Brand plan", { views: [{ state: "frozen", ySplit: 3 }] });
   b.getCell("A1").value = `Brand plan: ${o.company}`; b.getCell("A1").font = { bold: true, size: 16 };
   b.getCell("A2").value = "How each section's amount is split across its brands. Sections with nothing to buy are not listed."; b.getCell("A2").font = { color: { argb: GREY } };
-  header(b, 3, ["Section", "Brand", "Buy this much (₹)", "About (pieces)", "Share of section", "Price range to buy", "Main supplier", "How it sells", "Most to order at once, all sections (₹)", "Note"]);
+  header(b, 3, ["Section", "Brand", "Buy this much (₹)", "About (pieces)", "Share of section", "Price range to buy", "Main supplier", "How it sells", "Most to order now, all sections (₹)", "Already on the shelf (₹)", "Note"]);
   let br = 4, shade = false;
   for (const p of order.filter((x) => x.action === "Buy" && x.brands.length)) {
     shade = !shade;
@@ -83,17 +84,17 @@ export async function planWorkbook(plan: Plan, tips: TipsResult, o: { company: s
       const t = tipOf.get(x.name);
       const row = b.getRow(br++);
       row.values = [p.section, x.name, Math.round(x.amount), x.units, x.share, range(x.range ?? (t?.range ? [t.range.low, t.range.high] : null)), x.supplier,
-        t ? t.kind : "Too little data", t && t.kind !== "Too little data" ? Math.round(t.capCost) : null,
+        t ? t.kind : "Too little data", t && t.kind !== "Too little data" ? Math.round(t.capCost) : null, t?.onShelf != null ? Math.round(t.onShelf) : null,
         [t?.kind === "Buy carefully" ? "Its lots take longer to sell: check what is on the shelf before ordering." : t?.kind === "Reorder freely" ? "New lots sell soon after arriving: reorder when you run low, in small orders." : "",
-          t && t.kind !== "Too little data" && x.amount > t.capCost ? `More than the most to order at once (${money(t.capCost)}): place it as ${Math.ceil(x.amount / t.capCost)} or more smaller orders over the month.` : ""].filter(Boolean).join(" ")];
-      row.eachCell((c) => { c.alignment = { vertical: "top", wrapText: Number(c.col) === 10 }; if (shade) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BAND } }; });
-      row.getCell(3).numFmt = RS; row.getCell(9).numFmt = RS; row.getCell(4).numFmt = "#,##0"; row.getCell(5).numFmt = "0%";
+          t && t.kind !== "Too little data" && x.amount > t.capCost ? (t.capCost <= 0 ? "You already hold enough of this brand on the shelf: hold off ordering it until stock comes down." : `More than the most to order now (${money(t.capCost)}): place it as ${Math.ceil(x.amount / t.capCost)} or more smaller orders over the month.`) : ""].filter(Boolean).join(" ")];
+      row.eachCell((c) => { c.alignment = { vertical: "top", wrapText: Number(c.col) === 11 }; if (shade) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BAND } }; });
+      row.getCell(3).numFmt = RS; row.getCell(9).numFmt = RS; row.getCell(10).numFmt = RS; row.getCell(4).numFmt = "#,##0"; row.getCell(5).numFmt = "0%";
       row.getCell(3).font = { bold: true };
       if (x.verdict === "Scale up") row.getCell(2).font = { bold: true, color: { argb: "FF2A6E2E" } };
     }
   }
   if (br === 4) b.getCell("A4").value = "No section has a brand-level split yet. This needs more purchase history.";
-  else b.autoFilter = { from: "A3", to: `J${br - 1}` };
-  b.columns = [{ width: 24 }, { width: 24 }, { width: 18 }, { width: 13 }, { width: 12 }, { width: 24 }, { width: 28 }, { width: 16 }, { width: 22 }, { width: 62 }];
+  else b.autoFilter = { from: "A3", to: `K${br - 1}` };
+  b.columns = [{ width: 24 }, { width: 24 }, { width: 18 }, { width: 13 }, { width: 12 }, { width: 24 }, { width: 28 }, { width: 16 }, { width: 22 }, { width: 20 }, { width: 62 }];
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

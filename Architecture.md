@@ -12,7 +12,7 @@ sell and wasted on buying what does not move. The product turns the data they al
 - **What to clear out, and how deep a markdown can go** without selling below cost.
 
 **The monthly model (a product decision, not an accident).** At the end of each month the client uploads **one Quanto sales
-report covering that one month**. A stock report is **optional** and unlocks more features. The sales report format is fixed
+report covering that one month**, plus a **stock report as at month end**. Sales show what was sold; the stock report lets us rebuild what was bought. Sales alone still works as a fallback, with less. The sales report format is fixed
 (Quanto, Excel `.xlsx`). The product must stay useful from sales alone, and be honest about what sales alone cannot show.
 
 ## 2. Stack and the reasons for it
@@ -105,7 +105,7 @@ higher levels: brand, supplier, section, product, price band.
 2. `startImport` queues files **one at a time** across the whole process and returns immediately; the Imports page refreshes itself while any import is queued or running.
 3. `quanto.ts` opens the first sheet, finds the header row (tolerates title rows), decides **sales vs stock** (a bill-date column means sales), checks the **required columns** and yields rows. Header matching ignores case, spaces and punctuation, accepts a few aliases, and allows duplicates (first non-empty column wins). **Validation is deliberately tolerant** (`importer.ts`): a file is refused only when it is the wrong kind, lacks a column the engine needs, has more than half its rows unreadable, or truly spans several months; everything else loads with plain-English **warnings** stored in `imports.warnings` and shown as "done, with notes". Full table in Data-Contract.md. Dates accept `dd-mm-yyyy`, real dates, `yyyy-mm-dd`, and Excel serials. Rows that cannot be read are rejected with a reason, never silently dropped.
 4. **Sales file (web upload, strict):** must cover **one calendar month** (and **that** month if the user chose one in the Import page's "This report is for" list: `expectMonth`; replacing is chosen there too, as `YYYY-MM!r`); a month already held is rejected unless **Replace** is ticked, and replacing swaps the **whole month**. The CLI is not strict, so history can be bulk loaded and files that straddle months are accepted.
-5. **Stock file:** the date comes from the file name (`...-30.11.2026.xlsx`) or an entered date. The newest stock file becomes the current stock (`lots.qty`; lots absent from it go to 0); older files only add a trend point.
+5. **Stock file:** the date comes from an entered date, else the file name (`...-30.11.2026.xlsx`), else the end of the month chosen in the Import page (the monthly routine is a month-end stock report). The newest stock file becomes the current stock (`lots.qty`; lots absent from it go to 0); older files only add a trend point.
 6. Each file is written in **one synchronous transaction**; a failed file leaves nothing behind.
 
 ## 7. The engines
@@ -115,7 +115,7 @@ For each brand over the last 6 months: **fresh share** (share of sales from lots
 - Verdict **Reorder freely**: fresh ≥ 65% and old < 20%. **Buy carefully**: fresh < 45% or old ≥ 20%. Otherwise **Buy as normal**. **Too little data** under ₹50,000 or 150 pieces.
 - Trend, discount and margin are **displayed but never decide a verdict** (they did not predict outcomes; see §10).
 - **Price range to buy**: the 20th to 80th percentile of the sale rate of pieces sold; also a best-profit band.
-- **Per-order ceiling**: 1 to 2 months of that brand's recent pieces and cost, scaled by the coming season (see 7.4). It does not know what is on the shelf, and says so.
+- **Per-order ceiling**: 1 to 2 months of that brand's recent pieces and cost, scaled by the coming season (see 7.4). With a stock report it is **net of what the brand already has on the shelf** (`lots`), and says to hold off once the shelf holds about 60 days of it; without one it says it does not know the shelf.
 
 ### 7.2 Clearance
 - **Sales only** (`runDown` in `tips.ts`): brands whose lots over 180 days old are still selling, how deep a markdown can go before it sells below cost + tax, and a five-step plan. **It cannot list lots**, and the page says why.
@@ -133,6 +133,15 @@ For each brand over the last 6 months: **fresh share** (share of sales from lots
 - **Evolving trends**: normal level vs a year ago, and products and price bands gaining or losing share (needs the same period a year earlier inside the data, about 18 months).
 - **The data decides**: Aadi masam is a textbook lull but was 1.1× (not a lull) for the first client, who runs Aadi offers. Never hard-code a belief about an event's effect when the shop's own history can measure it.
 
+### 7.5 Cash flow, both ends — `cashflow.ts`
+Quanto has **no purchase register**, so what was **bought** is rebuilt from the monthly pair (sales report + month-end stock report). Page: `/cash-flow`.
+- **Lots method (the figure shown)**: a lot's size is what sold plus what is still in stock, so *bought in a month* = sum over lots purchased that month of `(units sold + units in stock) × purchase rate`, at cost before tax. Lots bought before the first sales month are left out (part of them sold before our records begin).
+- **Stock-change check**: `closing stock − opening stock + cost of sales` between two consecutive stock reports. The page shows how far apart the two ways are; on the first client they agreed within 4% (Evidence.md 2.7).
+- **Quality per month**: *full*, *partial* (first month starts late), *lower-bound* (after the latest stock report, lots bought since are seen only once they sell), *no-stock* (no stock report: purchases cannot be seen, so the bought side is **not shown**, only a prompt to upload stock).
+- **Notes**: buying ahead of a festival is tagged only when the shop's own learned lift for that event is at least `MAJOR_LIFT` (1.15); a heavy month (bought at least 1.6× cost of sales, and at least 5% of the year's buying) with no festival ahead is listed as "worth a second look".
+- **Limits stated on the page**: purchases are not payments (supplier credit terms are unknown), the figure is an estimate, a stale stock report (more than 10 days behind the sales) is flagged.
+- The buy plan shows the same **stale stock** banner (`staleStock()` in `reports.ts`), because buying since the stock date is not counted as stock and amounts may be too high.
+
 ## 8. Modes
 
 | | Sales only | Sales + stock |
@@ -141,6 +150,7 @@ For each brand over the last 6 months: **fresh share** (share of sales from lots
 | Purchase tips, Season | yes | yes |
 | Clearance | brand-level steps | lot-level ladder, batches, CSV, tracking |
 | Buy plan, Suppliers | hidden (routes redirect to Purchase tips) | yes |
+| Cash flow | page opens but shows only the sold side, with a prompt to upload a month-end stock report | sold **and** bought, stock value and cover (7.5) |
 
 `hasStock(orgId)` (any stock snapshot exists) switches the mode. Sales-only scorecards would be biased (sold lots look like 100% sell-through), which is why those pages are hidden, not degraded.
 
@@ -196,6 +206,7 @@ These blocks are rewritten from the code on every commit by `scripts/docs.ts` (s
 | `scripts/backtest-tips.ts` | Walk-forward test of the purchase-tip signals: at each month-end, compute each brand's signals from sales up to that |
 | `scripts/docs.ts` | Keeps the documentation in step with the code. |
 | `src/calendar.ts` | South Indian retail calendar. |
+| `src/cashflow.ts` | Both ends of the flow: what was SOLD each month, and what was BOUGHT. |
 | `src/clearance.ts` |  |
 | `src/coverage.ts` | Which months of sales a company has uploaded, which are missing, and which earlier months it could still add. |
 | `src/db.ts` |  |
@@ -219,6 +230,7 @@ Company pages are mounted twice: for a customer at the path shown, and for an ad
 | Method | Path | Defined in |
 |---|---|---|
 | GET | `[/admin/orgs/:id]/` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/cash-flow` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/po-tips` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/season` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/suppliers` | src/pages.ts |

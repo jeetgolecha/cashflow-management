@@ -31,7 +31,7 @@ separate `PORT` and `DB_PATH` for your own test servers.
 3. The client signs in and uses **Import data** to upload each month's **sales report**. The page opens on the month due, with a slim timeline of what is uploaded; ask a new client for **as many older months as they have** and add them with "Have several older months to add?" (select all the files at once; each is read as its own month). More history means better season learning and brand tips. To load their past months in one go, use the command line (it accepts any date range): 
    `DB_PATH=data.db node src/importcli.ts "Company name" sales-*.xlsx [stock-*.xlsx]`
 4. Check **Import data**: every file should say *done*; open "rows skipped" to see any rejected rows. Then look at **Overview**, **Purchase tips** and **Season**.
-5. Tell the client the monthly routine: at month end, export that month's sales to Excel, upload it, one file per month. A stock report now and then unlocks lot-level clearance.
+5. Tell the client the monthly routine: at month end, export **two** reports to Excel and upload them together on the Import page, choosing the month: that month's **sales report** and the **stock report as at the month end**. The pair is what shows both what was sold and what was bought (Cash flow tab). Sales alone still loads, with the purchase side marked as missing. For history, upload older months the same way (a stock report for each month end if they have it).
 
 ## 3. Backups
 
@@ -74,9 +74,11 @@ The lunar festival dates are a table in `src/calendar.ts` (`DEFS`), valid to `CA
 |---|---|---|
 | Import shows **"done, with notes"** | The file loaded but something makes insights thinner (a missing column, some unreadable rows) | Read the yellow notes on the Imports page; fix the export in Quanto if it matters and re-upload with Replace |
 | Import says "Not accepted" | The file is the wrong kind, lacks a needed column, or most rows are unreadable | The message names what is missing; export again from Quanto with those columns |
-| Import says "This file covers N months" | A web upload spans more than one calendar month | Export one month at a time. For bulk history use the CLI |
+| Import says "This file covers N months" | A web upload spans more than one calendar month (the first client's latest export ran 24 Oct to 22 Nov) | Export one calendar month at a time. For bulk history, or an odd range already exported, use the CLI |
 | Import says "Sales for <month> are already uploaded" | One report per month is kept | If it is a corrected report, pick "<month>, replace" in the "This report is for" list and upload it on its own |
-| Import says "can't tell which date it is for" | A stock file with no `d.m.yyyy` in its name | Rename it (`SHOP-30.11.2026.xlsx`) or enter the stock date on the upload form |
+| Import says "can't tell which date it is for" | Only the command-line importer: a stock file with no `d.m.yyyy` in its name | On the web the date defaults to the end of the chosen month; for the CLI rename the file (`SHOP-30.11.2026.xlsx`) |
+| Cash flow says "The purchase side is missing" | No stock report uploaded | Upload the month-end stock report on the Import page |
+| Cash flow bought figure looks low for the latest month | The stock report is older than the sales (lots bought since are seen only once they sell) | Upload the stock report as at the month end; the page marks such months as a minimum |
 | Import says "doesn't look like a Quanto report" | Wrong file, or the header row lacks `BARCODE` and `Qty` | Check the export; see Data-Contract.md |
 | "This file can't be read in its current form" | A large workbook written by a tool the streaming reader can't follow | Open it in Excel, save as `.xlsx`, upload again |
 | The rupee sign shows as `,Çπ` (or names look garbled) in Excel | An old CSV without the UTF-8 byte-order mark | Re-download the CSV from the current version; exports now start with the mark. For another tool, import as UTF-8 |

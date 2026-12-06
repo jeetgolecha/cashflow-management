@@ -228,3 +228,19 @@ td.small { white-space: normal; }
 .timeline .s-uploaded { background: var(--ok); } .timeline .s-partial { background: var(--primary); } .timeline .s-missing { background: #e0562a; } .timeline .s-current { background: #d9d4c4; } .timeline .s-earlier { background: var(--line); }
 .tl-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--text); margin: 5px 0 0; }
 .dot.s-current { background: #d9d4c4; }
+
+tr.rowwarn td { background: #fff6f2; }
+
+/* monthly pair: two file slots */
+.uploadbox.stacked { flex-direction: column; align-items: stretch; }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } @media (max-width: 760px) { .slots { grid-template-columns: 1fr; } }
+.slot { background: #fff; border: 1px solid var(--line-strong); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.slot input[type=file] { width: 100%; max-width: 100%; } .slothead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chip { font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; padding: 2px 10px; border-radius: 40px; white-space: nowrap; }
+.chip.ok { background: #dff1e0; color: #2a6e2e; } .chip.todo { background: #fdecc4; color: #7a5200; }
+.uploadbox.stacked button.primary { align-self: flex-start; }
+.timeline.thin { height: 8px; margin-top: 4px; } .timeline.thin .seg { min-width: 5px; border-radius: 3px; flex: 1 1 0; }
+.timeline.thin .stock-yes { background: var(--ink); } .timeline.thin .stock-no { background: var(--line); }
+.dot.stock { background: var(--ink); }
+.uploadbox.stacked .field { width: 100%; min-width: 0; } .uploadbox select { max-width: 100%; min-width: 0; width: 100%; } .uploadbox.stacked .slots { min-width: 0; }
+@media (min-width: 761px) { .uploadbox.stacked .field { max-width: 420px; } }

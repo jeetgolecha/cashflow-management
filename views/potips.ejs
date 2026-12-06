@@ -53,12 +53,12 @@
   <div class="brand-row">
     <div class="brand-head">
       <div><b class="brand-name"><%= b.brand %></b> <span class="tag <%= tag[b.kind] %>"><%= b.kind %></span><br><span class="muted small"><%= b.sections.join(' · ') %></span></div>
-      <% if (b.range && b.kind !== 'Too little data') { %><div class="brand-buy"><span class="small muted">Buy pieces priced</span><b><%= r(b.range.low) %> to <%= r(b.range.high) %></b><span class="small muted">up to <%= num(b.capUnits) %> pieces (<%= short(b.capCost) %>) per order<%= Math.abs(b.season - 1) >= 0.15 ? ' · season ' + (b.season >= 1 ? '+' : '') + Math.round((b.season - 1) * 100) + '%' : '' %></span></div><% } %>
+      <% if (b.range && b.kind !== 'Too little data') { %><div class="brand-buy"><span class="small muted">Buy pieces priced</span><b><%= r(b.range.low) %> to <%= r(b.range.high) %></b><span class="small muted"><%= b.onShelf !== null ? 'order up to' : 'up to' %> <%= num(b.capUnits) %> pieces (<%= short(b.capCost) %>) <%= b.onShelf !== null ? 'now' : 'per order' %><%= Math.abs(b.season - 1) >= 0.15 ? ' · season ' + (b.season >= 1 ? '+' : '') + Math.round((b.season - 1) * 100) + '%' : '' %></span></div><% } %>
     </div>
     <p class="chips">
       <span><b><%= short(b.sales) %></b> sales, 6 mo</span><span><b><%= num(b.unitsPerMonth) %></b> pieces / month</span>
       <span><b><%= Math.round(b.freshShare * 100) %>%</b> from fresh lots</span><span><b><%= Math.round(b.agedShare * 100) %>%</b> from old lots</span>
-      <span><b><%= Math.round(b.discount * 100) %>%</b> discount</span><span><b><%= Math.round(b.margin * 100) %>%</b> margin</span>
+      <span><b><%= Math.round(b.discount * 100) %>%</b> discount</span><span><b><%= Math.round(b.margin * 100) %>%</b> margin</span><% if (b.onShelf !== null) { %><span><b><%= short(b.onShelf) %></b> on the shelf (<%= b.shelfDays %> days)</span><% } %>
     </p>
     <p class="small tiptext"><%= b.tip %></p>
     <% if (b.range && b.kind !== 'Too little data') { %><details class="more"><summary>Price bands for <%= b.brand %></summary>

@@ -20,6 +20,8 @@ export interface ImportOpts {
   strict?: boolean; replace?: boolean;
   /** YYYY-MM: the month the user chose to fill from the calendar; a file for any other month is refused. */
   expectMonth?: string;
+  /** YYYY-MM-DD: the stock date to use when the user gave none and the file name has none (the end of the month chosen). */
+  stockDefault?: string;
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -169,7 +171,7 @@ export async function loadFile(orgId: number, importId: number, path: string, or
       message: `${rows.length.toLocaleString("en-IN")} sales lines for ${s.from} to ${s.to}.${s.replaced ? ` Replaced ${s.replaced.toLocaleString("en-IN")} lines already held for those dates.` : ""}` };
   }
 
-  const snap = snapDate || snapshotDateFromName(originalName);
+  const snap = snapDate || snapshotDateFromName(originalName) || opts.stockDefault || null;
   if (!snap) throw new Error("This is a stock report, but I can't tell which date it is for. Name the file like SHOP-23.11.2026.xlsx, or enter the stock date when uploading.");
   if (snap > future) throw new Error(`The stock date ${snap} is in the future.`);
   const rows: StockRow[] = [];

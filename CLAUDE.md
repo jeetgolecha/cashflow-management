@@ -20,7 +20,7 @@ and seasons. **Read the documents below before changing anything.** They record 
 ## 2. The rules that matter most (full list in Plan.md section 2)
 
 1. **TypeScript on Node, run directly. No Python in the product.** No `enum`/`namespace`; import with `.ts` suffixes.
-2. **The monthly model**: one sales report per calendar month; the stock report stays optional.
+2. **The monthly model**: each month a **sales report (one per calendar month) plus a stock report as at month end**. Together they show both ends of the flow (sold and bought). Sales alone still loads and works as a fallback, but cannot show what was bought, and the app says so.
 3. **Honesty over polish**: never show what the data can't support; label estimates; say what is missing.
 4. **Evidence before claims**: test a new signal walk-forward on real history before it drives a recommendation. Record it in `Evidence.md`.
 5. **Tenant isolation**: every query is scoped by `org_id`; a customer's company comes from the session, never the URL.

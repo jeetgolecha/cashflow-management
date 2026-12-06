@@ -24,6 +24,8 @@ export type MonthStatus = "uploaded" | "partial" | "missing" | "earlier" | "curr
 export interface Tile {
   month: string; label: string; status: MonthStatus; lines: number; net: number;
   from: string | null; to: string | null; source: string | null; uploadedOn: number | null;
+  /** a stock report dated in this month (or in the first days of the next, which is how people export "as at month end") */
+  stock: boolean;
 }
 
 const addMonth = (m: string, n: number) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
@@ -38,6 +40,8 @@ export function monthCoverage(orgId: number, today: string) {
   const byMonth = new Map(rows.map((r) => [r.m, r]));
   const imports = new Map(all<{ id: number; filename: string; finished_at: number | null; uploaded_by: string }>("SELECT id, filename, finished_at, uploaded_by FROM imports WHERE org_id=?", orgId).map((i) => [i.id, i]));
   const thisMonth = today.slice(0, 7);
+  const snaps = all<{ snap: string; lots: number; cost: number }>("SELECT snap, lots, cost FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC", orgId);
+  const stockHas = (m: string) => snaps.some((s) => s.snap.slice(0, 7) === m || (s.snap.slice(0, 7) === addMonth(m, 1) && +s.snap.slice(8) <= 5));
   const first = rows.length ? rows.map((r) => r.m).sort()[0] : null;
   const firstYear = first ? +first.slice(0, 4) : +today.slice(0, 4);
   const startYear = Math.min(firstYear, +today.slice(0, 4) - 1);       // always show this year and last year; more if the history goes further back
@@ -55,7 +59,7 @@ export function monthCoverage(orgId: number, today: string) {
       } else if (m === thisMonth) status = "current";
       else status = first && m > first ? "missing" : "earlier";
       tiles.push({ month: m, label: MONTHS[i], status, lines: r?.n ?? 0, net: r?.net ?? 0, from: r?.d1 ?? null, to: r?.d2 ?? null,
-        source: r ? (r.imp === 0 ? "sample data" : imp?.filename ?? "an earlier import") : null, uploadedOn: imp?.finished_at ?? null });
+        source: r ? (r.imp === 0 ? "sample data" : imp?.filename ?? "an earlier import") : null, uploadedOn: imp?.finished_at ?? null, stock: stockHas(m) });
     }
     years.push({ year: y, tiles });
   }
@@ -82,13 +86,14 @@ export function monthCoverage(orgId: number, today: string) {
   const lastComplete = addMonth(thisMonth, -1);
   const tileOf = new Map(all_.map((t) => [t.month, t]));
   const held = (m: string) => { const s = tileOf.get(m)?.status; return s === "uploaded" || s === "partial" || (s === "current" && (tileOf.get(m)?.lines ?? 0) > 0); };
+  const stockDue = held(lastComplete) && !stockHas(lastComplete) ? lastComplete : null;
   const due = [...gaps, ...behind.filter((m) => m <= lastComplete)].sort();              // oldest not-yet-uploaded month first
   const suggest = due[0] ?? (!first ? lastComplete : null);                              // null = fully up to date
   const groups: OptionGroup[] = [];
   const dueList = suggest ? (due.length ? due : [suggest]) : [];
   if (dueList.length) groups.push({ label: first ? "Not uploaded yet" : "Choose the month this report is for", options: dueList.map((m) => ({ value: m, label: `${monthLabel(m)}${m === suggest ? " (next)" : gaps.includes(m) ? " (gap in your history)" : ""}` })) });
   const heldList = all_.filter((t) => held(t.month) && t.month <= lastComplete).map((t) => t.month).sort().reverse();
-  if (heldList.length) groups.push({ label: "Already uploaded: choose to replace it", options: heldList.map((m) => ({ value: `${m}!r`, label: `${monthLabel(m)}, replace${tileOf.get(m)?.status === "partial" ? " with the full month" : ""}` })) });
+  if (heldList.length) groups.push({ label: "Already uploaded: choose to replace it", options: heldList.map((m) => ({ value: `${m}!r`, label: m === stockDue ? `${monthLabel(m)}: add its stock report` : `${monthLabel(m)}, replace${tileOf.get(m)?.status === "partial" ? " with the full month" : ""}` })) });
   groups.push({ label: "This month (not finished yet)", options: [{ value: held(thisMonth) ? `${thisMonth}!r` : thisMonth, label: `${monthLabel(thisMonth)}${held(thisMonth) ? ", replace" : ""}` }] });
   const base = first ?? thisMonth;
   const olderStart = first ? addMonth(first, -1) : addMonth(lastComplete, -1);
@@ -97,10 +102,14 @@ export function monthCoverage(orgId: number, today: string) {
   if (older.length) groups.push({ label: first ? `Older than ${monthLabel(base)}: add history` : "Older months", options: older });
   const optionValues = new Set(groups.flatMap((g) => g.options.map((o) => o.value)));
 
-  const strip = all_.filter((t) => first !== null && t.month >= first && t.month <= thisMonth).map((t) => ({ month: t.month, status: t.status, label: monthLabel(t.month), lines: t.lines, net: t.net }));
+  const strip = all_.filter((t) => first !== null && t.month >= first && t.month <= thisMonth).map((t) => ({ month: t.month, status: t.status, label: monthLabel(t.month), lines: t.lines, net: t.net, stock: t.stock }));
+  // the monthly pair: sales for the month AND a stock report as at its end. Sales alone cannot show what was bought.
+  const monthEndOf = (m: string) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).toISOString().slice(0, 10);
+  const stockMissing = all_.filter((t) => (t.status === "uploaded" || t.status === "partial") && !t.stock && t.month <= lastComplete).map((t) => t.month);
+  const stockMonths = all_.filter((t) => t.stock).length;
   const nextUnlock = unlocks.find((u) => !u.done) ?? null;
   const monthsToNext = nextUnlock ? Math.max(1, Math.ceil((nextUnlock.days - span) / 30.4)) : 0;
 
-  return { suggest, groups, optionValues, strip, nextUnlock, monthsToNext, lastComplete, nextDue: addMonth(thisMonth, 0), years, have, missing, gaps, behind, lastHeld, partial, first, span, unlocks, thisMonth, hasAny: rows.length > 0,
-    stock: all<{ snap: string; lots: number; cost: number }>("SELECT snap, lots, cost FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 12", orgId) };
+  return { suggest, groups, optionValues, strip, stockDue, stockDueDate: stockDue ? monthEndOf(stockDue) : null, stockMissing, stockMonths, monthEndOf, stockHas, held, snaps, nextUnlock, monthsToNext, lastComplete, nextDue: addMonth(thisMonth, 0), years, have, missing, gaps, behind, lastHeld, partial, first, span, unlocks, thisMonth, hasAny: rows.length > 0,
+    stock: snaps.slice(0, 12) };
 }

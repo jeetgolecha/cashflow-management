@@ -13,12 +13,13 @@ drift in small ways (section 5), so columns are matched **by header name**, neve
 | Report | When | Covers | Required |
 |---|---|---|---|
 | **Sales report** | end of every month | **one calendar month**, every bill line | yes |
-| **Stock report** | optional, now and then (quarterly is a good habit) | stock in hand on one date | no. Unlocks lot-level clearance, buy plan, supplier scorecards |
+| **Stock report** | **end of every month**, with the sales report | stock in hand on one date (month end) | strongly expected. Without it the product cannot see what was bought (no cash-flow view), and the lot-level clearance, buy plan and supplier scorecards stay off |
 
 Web uploads enforce the monthly model: a sales file must fall inside **one calendar month**; a month that is already held is
 refused unless the user chooses to replace it ("<month>, replace" in the month list; a replace swaps the whole month); at most 80 MB per file, 40 files per upload,
 600,000 rows per file. **The Import page is built around one task: which month are you uploading?** (`views/imports.ejs`, data from `src/coverage.ts`)
 - **The top card names the month** (for example "Upload your sales report for **November 2026**"): the oldest month not yet uploaded, or, for a brand-new company, the most recent complete month. If everything is up to date it says so and when the next report is due.
+- **The stock slot follows the selector** (`public/import.js`): choose another month and the date under the stock slot ("as at 2025-05-31") and the *uploaded / needed* chips on both slots change to that month. With no month chosen it says "the last day of that month".
 - **A "This report is for" selector** sits beside the file box and is already set to that month. Its choices are grouped: *not uploaded yet* (gaps and months since the latest upload), *already uploaded, choose to replace it* (value `YYYY-MM!r`), *this month (not finished)*, *older months* (24 before the first month held), or *Detect the month from the file*. A file for any other month than the one chosen is refused with a message naming both. Replacing is a choice in this list, not a tick box.
 - **History is one slim timeline**, one segment per month (uploaded, partly, not uploaded, this month), with a one-line summary (months held, gaps, months still to upload, the next thing more history unlocks). Clicking a segment selects that month for upload or replacement. **"See every month"** opens the full month-by-month grid and the list of what more history unlocks (tips at about 2 months, season learning about 5, every festival seen once at 12, year on year about 18, each festival twice at 24).
 - **Several older months at once**: "Have several older months to add?" takes many files; each is read as its own month.
@@ -97,8 +98,15 @@ Example row (invented): `BARCODE=AB1C23456, BILL DATE=07-09-2026, BILL NO=B/3726
 (about double on one date), so stock value is always `qty × PURCHASE RATE`.
 
 **The stock date is not in the file.** It is read from the file name: the first `dd.mm.yyyy` (also `-` or `_` as separators)
-found in it, for example `SHOP-30.11.2026.xlsx`. If there is none, the user enters it on the upload form; if neither exists the
-file is refused ("I can't tell which date it is for"). A date in the future is refused.
+found in it, for example `SHOP-30.11.2026.xlsx`. Order of precedence: a date the user entered, then the file name, then **the end of the
+month chosen in the Import page's month list** (the web upload sets it as `stockDefault`, because the routine is a month-end stock report
+for that month). The command-line importer has no month list, so a file with no date there is still refused ("I can't tell which date it is for").
+A date in the future is refused. A stock file uploaded alone (no sales file in that upload) is allowed: the month list then offers
+"<Month>: add its stock report" for a month whose sales are held but whose stock report is not.
+
+**Why the stock report matters for money.** Sales alone show only what has already sold. Each lot has a purchase date and rate, so with
+a stock report the product reconstructs **what was bought each month** (`cashflow.ts`; Architecture.md 7.5): units sold from the lot plus
+units still in stock, times the purchase rate. Without a stock report that figure cannot be computed, and the Cash flow page says so.
 
 Duplicate barcodes inside one stock file are summed.
 

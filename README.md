@@ -41,7 +41,13 @@ npm run typecheck
 ## What it does
 
 **The monthly model:** at the end of each month the client uploads that month's Quanto **sales report**: one report per month,
-covering that one month. A stock report is optional and unlocks more.
+covering that one month, **plus a stock report as at month end**. Sales show what was sold; the stock report lets us rebuild what was bought (see Cash flow). Sales alone still works as a fallback, with less.
+
+**Cash flow (both ends)**: Quanto has no purchase register, so the app rebuilds what was **bought** each month from the sales and
+month-end stock reports (units sold plus units still in stock, times purchase rate), cross-checked against the change in stock value
+(within about 4% on the first client). The **Cash flow** tab shows bought against sold, stock value and cover, and flags heavy buying
+with no festival ahead. Purchases are estimates, and buying is not paying (supplier terms are unknown). Without a stock report the
+bought side is simply not shown.
 
 From sales alone:
 - **Overview**: net sales and margin by month, discount, and how old the lots were when they sold.

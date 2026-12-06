@@ -12,7 +12,7 @@ this, mark these brands down to this level), not a chart for its own sake.
 ## 2. Non-negotiables
 
 1. **Stack**: TypeScript on Node, run directly, no build step. **No Python in the product.** Keep `erasableSyntaxOnly` (no `enum`, `namespace`, parameter properties) and `.ts` import suffixes. `npm run typecheck` must pass.
-2. **The monthly model**: one sales report per month covering one calendar month; a held month needs an explicit Replace; the stock report stays **optional**. Do not make a stock report mandatory, and do not weaken the one-report rule on web uploads.
+2. **The monthly model**: each month, a **sales report** (one per calendar month; a held month needs an explicit Replace) **plus a stock report as at month end**. Sales show what was sold; purchases are rebuilt from lots and stock, so the pair shows both ends of the flow. Do not make the stock report a hard requirement (sales-only must still load, as a fallback with a clear warning), and don't weaken the one-sales-report-per-month rule. and do not weaken the one-report rule on web uploads.
 3. **Honesty over polish**: never show a number or verdict the data cannot support. When something is a starting estimate, a single occurrence, or a guess, say so on the page. When sales alone cannot answer a question, say what is missing instead of faking it (this is why sales-only mode hides the buy plan and supplier scorecards).
 4. **Evidence before claims**: a new signal, verdict or forecast needs a walk-forward test on real history (use only data up to a date, judge on what happened after) before it drives a recommendation. Signals that don't hold up may be shown but must not decide anything (trend, discount and margin are the examples).
 5. **Tenant isolation**: every query is scoped by `org_id`; a customer's company comes from the **session**, never the URL; admin routes are under `/admin/orgs/:id` behind `requireAdmin`. Any new page must be mounted through `mountOrgPages` so it works for both roles once.
@@ -60,6 +60,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 - Auth with customer and admin roles; admin manages companies (incl. **region**) and users.
 - **Tolerant upload validation** with plain-English warnings ("done, with notes") and specific refusals.
 - **Import page built around one task**: the month due is named and preselected, a month selector (including replace) sits beside the file box, history is a slim timeline with the full grid tucked away, and older months can be added in bulk.
+- **Cash flow page** (`cashflow.ts`): purchases rebuilt from sales + month-end stock (lots method, cross-checked by stock change), bought vs sold by month, stock value and cover, festival-aware notes; the Import page takes the monthly **pair** (two file slots, a month list, and a stock-only "add its stock report" choice); tips ceilings are net of the shelf; the buy plan warns when the stock report is stale.
 - **Quanto importer**: header-matched parsing, sales/stock auto-detect, one-report-per-month rule, replace, reject reasons, import history, CLI for bulk history.
 - **Reports**: overview, supplier/brand/section scorecards, buy plan (open-to-buy), **purchase tips by brand with price ranges**, **clearance** (lot-level ladder with floors, batches, CSV, tracking; brand-level steps when there is no stock report).
 - **Seasonality**: region calendars, learned per-category lifts, forecast, year-on-year; feeds tips ceilings and the buy plan; Season tab.
@@ -76,6 +77,8 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 5. **User management**: password change and reset, forced password change on first login for admin-created users, remove demo credentials from any non-dev start.
 6. **Audit log** of imports, replaces, applied clearance actions and admin changes.
 
+7b. **Deployment pack** (recommended, not built): no demo seed on an empty production database (it creates known-password logins), `trust proxy`, `NODE_ENV=production`, Dockerfile, health check, nightly `VACUUM INTO` backup. Measured peak memory about 560 MB on an 18-month client, so a 2 GB machine is enough for the first clients.
+7c. **Cash flow follow-ups**: ask for supplier payment terms to turn purchases into payments; add a rolling 3-month view; validate on a second client.
 7a. **Login throttle behind a proxy**: set `trust proxy` in `server.ts` (see Runbook.md section 6); today every visitor behind a proxy shares one address.
 
 ### P1: product depth
@@ -111,6 +114,9 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 | Validation is tolerant: refuse only wrong files, missing needed columns, mostly unreadable rows, or truly multi-month files; warn on the rest | The founder's rule: do not be harsh for minor issues. A refusal costs the client a month of data; a warning keeps it and says what is thin. Footer/total rows are skipped silently so warnings stay meaningful. |
 | One sales report per calendar month, Replace to correct | The founder's rule, to avoid confusion about overlapping uploads. |
 | Whole-file import in one transaction | A bad file must leave nothing behind; SQLite here is single-connection and synchronous. |
+| The monthly routine is a sales report **plus** a month-end stock report | Sales alone cannot show buying, so a quiet-looking month can hide heavy cash outflow (Evidence 2.7: sales-only saw 78% of buying, 38% to 49% in the latest three months). Sales-only still loads as a fallback and says what is missing. |
+| Do not show a "bought" figure without a stock report | A low number would be mistaken for low buying; the page asks for the stock report instead. |
+| Stock date defaults to the end of the chosen month | The routine is a month-end report and many file names carry no date; an entered date or a date in the name still wins. |
 | Sample data through the importer | Exercises the real path and keeps the demo honest. |
 
 ## 7. Working agreement for agents

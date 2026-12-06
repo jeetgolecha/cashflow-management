@@ -15,6 +15,13 @@ export function dataDate(orgId: number): string {
   const t = one<{ d: string | null }>("SELECT MAX(day) d FROM sales_lines WHERE org_id=?", orgId)?.d;
   return t ?? new Date().toISOString().slice(0, 10);
 }
+/** The stock report is much older than the latest sales: whatever was bought since is not counted as stock. */
+export function staleStock(orgId: number) {
+  const s = one<{ d: string | null }>("SELECT MAX(snap) d FROM stock_snapshots WHERE org_id=?", orgId)?.d, t = one<{ d: string | null }>("SELECT MAX(day) d FROM sales_lines WHERE org_id=?", orgId)?.d;
+  if (!s || !t) return null;
+  const days = Math.round((Date.parse(t) - Date.parse(s)) / 864e5);
+  return days > 10 ? { stockDate: s, salesTo: t, days } : null;
+}
 export const hasStock = (orgId: number) => (one<{ n: number }>("SELECT COUNT(*) n FROM stock_snapshots WHERE org_id=?", orgId)?.n ?? 0) > 0;
 export function dataSpan(orgId: number) {
   const r = one<{ a: string | null; b: string | null; n: number }>("SELECT MIN(day) a, MAX(day) b, COUNT(*) n FROM sales_lines WHERE org_id=?", orgId);
@@ -269,7 +276,7 @@ export function buyPlan(orgId: number, uplift = 0, coverDays = DEFAULT_COVER, se
     plans.push({ ...base, action: "Buy", amount, units: Math.round(amount / unitCost), bands, suppliers, avoid: sw.filter((x) => x.cut).map((x) => x.name).slice(0, 4), brands, avoidBrands: brw.filter((x) => x.v === "Cut back").map((x) => x.name).slice(0, 6), reason: why });
   }
   plans.sort((a, b) => b.amount - a.amount);
-  return { asOf, through, uplift, history, monthlyBuy, total: plans.reduce((a, p) => a + p.amount, 0), plans, enough: sc.enough, defaultS30, floorShare, targetCover, typicalCover };
+  return { staleStock: staleStock(orgId), asOf, through, uplift, history, monthlyBuy, total: plans.reduce((a, p) => a + p.amount, 0), plans, enough: sc.enough, defaultS30, floorShare, targetCover, typicalCover };
 }
 const fmt = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
 

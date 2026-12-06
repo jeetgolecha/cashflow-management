@@ -14,6 +14,7 @@ import { snapshotDateFromName } from "./quanto.ts";
 import { monthCoverage, monthLabel } from "./coverage.ts";
 import { buyPlan, DEFAULT_COVER, hasStock, overview, scorecards } from "./reports.ts";
 import { planWorkbook } from "./planbook.ts";
+import { cashflow } from "./cashflow.ts";
 import { purchaseTips, runDown } from "./tips.ts";
 import { addDays, calendarCovers, eventNote, isRegion, REGIONS } from "./calendar.ts";
 import type { Region } from "./calendar.ts";
@@ -62,6 +63,8 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
   const common = (org: Org, tab: string) => ({ org, adminView: admin, base: base(org), tab, stock: hasStock(org.id) });
 
   page("", (org, _req, res) => res.render("dashboard", { ...common(org, "overview"), m: overview(org.id), today: new Date().toISOString().slice(0, 10) }));
+
+  page("/cash-flow", (org, _req, res) => res.render("cashflow", { ...common(org, "cash-flow"), cf: cashflow(org.id, regionOf(org)) }));
 
   page("/po-tips", (org, req, res) => {
     const sn = seasonFor(org);
@@ -132,7 +135,7 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
       "SELECT * FROM imports WHERE org_id=? ORDER BY id DESC LIMIT 60", org.id);
     const cov2 = monthCoverage(org.id, new Date().toISOString().slice(0, 10));
     const want = extra.selected ?? (extra.month && monthOk(extra.month) ? extra.month + (extra.replace ? "!r" : "") : null);
-    const selected = want !== null && (want === "" || cov2.optionValues.has(want)) ? want : cov2.suggest ?? "";
+    const selected = want !== null && (want === "" || cov2.optionValues.has(want)) ? want : cov2.suggest ?? (cov2.stockDue ? cov2.stockDue + "!r" : "");
     const busy = list.some((i) => i.status === "queued" || i.status === "running");
     const cov = one<{ a: string | null; b: string | null }>("SELECT MIN(day) a, MAX(day) b FROM sales_lines WHERE org_id=?", org.id);
     const snaps = all<{ snap: string }>("SELECT snap FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 6", org.id).map((s) => s.snap);
@@ -156,7 +159,10 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
       const tgt = /^(\d{4}-(?:0[1-9]|1[0-2]))(!r)?$/.exec(String(req.body.target ?? ""));      // "2026-10" or "2026-10!r" (replace it)
       const expectMonth = tgt ? tgt[1] : monthOk(req.body.expect_month) ? req.body.expect_month : undefined;
       const replace = tgt ? !!tgt[2] : req.body.replace === "1";
-      startImport(org.id, res.locals.auth.email, named, stockDate, { strict: true, replace, expectMonth });
+      const today = new Date().toISOString().slice(0, 10);
+      const monthEnd = expectMonth ? new Date(Date.UTC(+expectMonth.slice(0, 4), +expectMonth.slice(5), 0)).toISOString().slice(0, 10) : null;
+      const stockDefault = monthEnd ? (monthEnd > today ? today : monthEnd) : undefined;
+      startImport(org.id, res.locals.auth.email, named, stockDate, { strict: true, replace, expectMonth, stockDefault });
       res.redirect(`${base(org)}/imports?msg=${encodeURIComponent(`${files.length} file${files.length > 1 ? "s" : ""} received. They are being read now. This page refreshes by itself.`)}`);
     });
   });

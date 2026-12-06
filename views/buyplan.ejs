@@ -22,6 +22,7 @@
   </div>
 </section>
 <main class="wrap">
+<% if (plan.staleStock) { %><p class="alert warn">Your latest stock report is dated <%= plan.staleStock.stockDate %>, but sales run to <%= plan.staleStock.salesTo %>. Anything you bought since is not counted as stock, so this plan may ask you to buy more than you need. <a href="<%= base %>/imports#upload">Add a current stock report</a>.</p><% } %>
 <% if (!plan.enough) { %>
   <section class="card empty"><span class="eyebrow dark">Not enough history yet</span><h2>We need more purchases to plan from</h2>
     <p>The plan needs several months of sales and purchases, with at least one stock report. Import more and this page fills in.</p>

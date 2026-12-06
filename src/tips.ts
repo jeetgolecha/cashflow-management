@@ -6,6 +6,7 @@
  */
 import { all } from "./db.ts";
 import { GST } from "./clearance.ts";
+import { hasStock } from "./reports.ts";
 
 const DAY = 864e5;
 const days = (a: string, b: string) => Math.floor((Date.parse(b) - Date.parse(a)) / DAY);
@@ -68,6 +69,8 @@ export interface BrandTip {
   sales: number; units: number; unitsPerMonth: number; costPerMonth: number; shareOfSales: number;
   freshShare: number; agedShare: number; discount: number; margin: number; trend: number | null;
   range: Range | null; capUnits: number; capCost: number; sections: string[]; season: number;
+  /** stock of this brand on the shelf now (at cost) and how many days of its sales that is; null when there is no stock report */
+  onShelf: number | null; shelfDays: number | null;
 }
 
 export interface TipsResult { through: string; from: string; months: number; brands: BrandTip[]; products: ProductRange[]; hasHistory: boolean }
@@ -88,6 +91,7 @@ export function purchaseTips(orgId: number, through?: string, opts: TipOpts = {}
   const recentFrom = addDays(end, -91);
   const totalSales = ls.reduce((a, l) => a + l.taxable, 0);
 
+  const shelf = hasStock(orgId) ? new Map(all<{ brand: string; v: number }>("SELECT brand, SUM(qty*cost) v FROM lots WHERE org_id=? AND qty>0 GROUP BY brand", orgId).map((r) => [r.brand, r.v])) : null;
   const by = new Map<string, Line[]>();
   for (const l of ls) (by.get(l.brand) ?? by.set(l.brand, []).get(l.brand)!).push(l);
   const brands: BrandTip[] = [];
@@ -122,7 +126,11 @@ export function purchaseTips(orgId: number, through?: string, opts: TipOpts = {}
       tip = `Sells at a normal pace: ${facts} Order in small, frequent orders rather than one big one. ${priceTxt}`;
     }
     const sf = opts.season ? opts.season(sec) : 1;
-    brands.push({ ...base, kind, tip, season: sf, capUnits: Math.round(monthUnits * cap * sf), capCost: monthCost * cap * sf });
+    const rawCost = monthCost * cap * sf, onShelf = shelf ? shelf.get(brand) ?? 0 : null;
+    const shelfDays = onShelf !== null && monthCost > 0 ? Math.round(onShelf / (monthCost / 30.4)) : null;
+    const capCost = Math.max(0, rawCost - (onShelf ?? 0));          // what is already on the shelf comes off what it makes sense to order
+    if (shelfDays !== null && shelfDays >= 60 && kind !== "Too little data") tip += ` You already hold about ${shelfDays} days of it on the shelf, so hold off ordering until that comes down.`;
+    brands.push({ ...base, kind, tip, season: sf, onShelf, shelfDays, capUnits: rawCost > 0 ? Math.round(monthUnits * cap * sf * (capCost / rawCost)) : 0, capCost });
   }
   brands.sort((a, b) => b.sales - a.sales);
 

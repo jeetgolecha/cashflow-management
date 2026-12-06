@@ -75,6 +75,10 @@ How strong a season is, per category, is **learned from each shop's own sales**.
 level over a 25-day build-up, Pongal about 1.7×, and Diwali lifted every category (silk sarees least, about 3.5×; gents, ladies and
 kids about 5.5×). These are one shop's numbers; expect other shops, and other states, to differ.
 
+**Bought, sold, and paid are three different things.** *Sold* is what customers took (shown at cost for the cash view); *bought* is stock that
+arrived from suppliers (rebuilt by the app from lots and stock, an estimate); *paid* depends on supplier credit terms the app does not know.
+Heavy buying before a festival is healthy; heavy buying with no festival near is what the Cash flow page marks "worth a second look".
+
 ## 4. What a good recommendation sounds like
 
 - **Say what to do, then why, in one or two plain sentences.** "Buy pieces priced ₹275 to ₹500. They are 65% of what you sell." Not

@@ -78,6 +78,27 @@ shop's own history after one occurrence.
 Sample data is generated with known lifts (for example Diwali 4×, Onam 3×). The engine measured them within about 10 to 20%, always
 slightly low (the baseline absorbs a little of the festival). Used as a check that the learning is not inventing structure.
 
+### 2.7 Purchases can be rebuilt from sales plus stock, and sales alone hide them (`src/cashflow.ts`)
+Quanto has no purchase register, so what was bought is rebuilt two independent ways and compared, on the first client's 16 monthly stock reports:
+- **Lots method**: for every lot, (units sold + units still in stock) × purchase rate, placed in the lot's purchase month.
+- **Stock-change identity**: closing stock − opening stock + cost of sales, between consecutive stock reports.
+
+Across the **15 report-to-report windows** the identity gave about **₹15.8 crore** and the lots method **₹16.4 crore**: **3.7% to 4% apart**, in
+the direction expected (lots bought before the first sales month and stock written off or returned are the usual gaps). Sales alone saw only
+**78%** of that buying overall, and only **38% to 49%** in the latest three months, because recent lots have not sold yet. Example month
+(September 2026, ahead of Diwali): bought about **₹2.72 crore** at cost against about **₹0.55 crore** sold at cost. A sales-only view would have
+called that month's cash movement a small profit when buying was five times the cost of sales. **Consequence**: the monthly routine is a sales
+report **plus** a month-end stock report; without stock the Cash flow page shows no bought figure at all (rather than a misleadingly low one), and
+the page states that purchases are not payments (supplier credit terms are unknown) and that the figure is an estimate. Caveat: one client; the
+first client's stock reports were dated irregularly, which the monthly routine will fix. **Run end to end through the web** (a new company, a customer login, the real files uploaded one month at a time with the month chosen, as a client would):
+28 files for May 2025 to October 2026 (18 sales months and 10 stock reports, 20,000 to 112,000 lines each, 2 to 9 seconds each) all loaded with no refusals,
+and every page opened (Overview, Cash flow, Purchase tips, Season, Clearance, Buy plan, Suppliers, Import). Two things the test showed. The client's latest sales
+file runs 24 October to 22 November, so the web upload refuses it ("covers 2 months"), as designed; it has to be exported by calendar month, or loaded with the
+command-line importer. And a stock report with no date uses the end of the chosen month, which matched the month list. The Cash flow page's own cross-check on this
+load: ₹15.81 crore from the change in stock against ₹16.39 crore from purchase dates (3.7% apart).
+Re-run: import the client's files into a throwaway
+database and open `/cash-flow`; the "How we know" card prints the identity check.
+
 ## 3. Things that were tried and failed (so they are not tried again)
 
 | Idea | Why it failed |

@@ -1,0 +1,77 @@
+<%- include('partials/head', { title: 'Cash flow · ' + org.name }) %>
+<%
+  const k = cf.kpi, rs = (n) => (n >= 0 ? '+' : '−') + short(Math.abs(n));
+  const note = (r) => r.quality === 'partial' ? 'Data starts part-way through this month, so less is known.'
+    : r.quality === 'lower-bound' ? 'Your stock report is older than this month\'s end: lots bought since only show once they sell, so this is a minimum.'
+    : r.ahead ? 'Planned build-up: ' + r.ahead + ' is coming.' : r.warn ? 'Worth a second look: buying ran well ahead of sales with no major festival close.' : '';
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Both ends of the flow</span>
+      <h1>What you bought and what you sold</h1>
+      <p><%= org.name %> · at cost, before tax. What you bought is worked out from your lots' purchase dates and your stock report.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <% if (cf.hasStock && k.months > 0) { %>
+    <div class="kpis four">
+      <div class="kpi"><span>Bought, last <%= k.months %> months</span><b><%= short(k.boughtYear) %></b><small>at cost, before tax</small></div>
+      <div class="kpi"><span>Sold, same months</span><b><%= short(k.soldYear) %></b><small>cost of the goods sold (<%= short(k.netYear) %> net sales)</small></div>
+      <div class="kpi <%= k.build > 0 ? 'bad' : '' %>"><span><%= k.build > 0 ? 'Added to your shelves' : 'Released from your shelves' %></span><b><%= short(Math.abs(k.build)) %></b><small><%= k.build > 0 ? 'bought more than you sold' : 'sold more than you bought' %></small></div>
+      <div class="kpi"><span>Money in stock now</span><b><%= short(k.stockNow) %></b><small><%= k.cover == null ? '' : Math.round(k.cover) + ' days of sales' %><%= k.stockYearAgo ? ' · ' + short(k.stockYearAgo) + ' a year ago' : '' %></small></div>
+    </div>
+    <% } %>
+  </div>
+</section>
+<main class="wrap">
+<% if (!cf.hasStock) { %>
+  <section class="card empty"><span class="eyebrow dark">The purchase side is missing</span><h2>A sales report alone can't show what you bought</h2>
+    <p>Sales show what left the shelves. To see what came in, we also need your <b>stock report as at the end of the month</b>. Together they show how much you bought, how much you sold, and how much cash is sitting in stock.</p>
+    <p class="muted small">Without it, the most recent buying is invisible: in our test on a real shop, a sales report alone saw only about 4 in 10 rupees of the last few months' buying.</p>
+    <p><a class="btn-sm" href="<%= base %>/imports#upload">Add a stock report →</a></p></section>
+<% } else { %>
+<% if (cf.stale) { %><p class="alert warn">Your latest stock report is dated <%= cf.stale.stockDate %>, but sales run to <%= cf.stale.salesTo %>. Buying since that stock date only shows once it sells. <a href="<%= base %>/imports#upload">Add a current stock report</a> for the full picture.</p><% } %>
+
+<section class="card">
+  <span class="eyebrow dark">Month by month</span><h2>Bought against sold</h2>
+  <div class="chart" style="height:300px"><canvas id="cfChart" aria-label="Bought and sold at cost by month, with stock"></canvas></div>
+  <p class="muted small">Bars above the "sold" bar are months you added to your shelves; below, months you sold stock down. The line is your stock at the end of each stock report.</p>
+</section>
+
+<% if (cf.heavy.length) { %>
+<section class="card">
+  <span class="eyebrow dark">Worth a second look</span><h2>Months where buying ran well ahead of selling</h2>
+  <p>In these months you bought at least 1.6 times what you sold, with no major festival close behind. That's often fine (a new range, a good offer), but it's where cash gets locked.</p>
+  <ul class="steps"><% cf.heavy.forEach(r => { %><li><b><%= r.label %></b>: bought <%= short(r.bought) %>, sold <%= short(r.cogs) %> at cost, so <b><%= short(r.build) %></b> went onto the shelves.</li><% }) %></ul>
+</section>
+<% } %>
+
+<section class="card">
+  <span class="eyebrow dark">The figures</span><h2>Every month</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Month</th><th class="r">Net sales</th><th class="r">Sold, at cost</th><th class="r">Bought, at cost</th><th class="r">Shelves +/−</th><th class="r">Bought ÷ sold</th><th>Note</th></tr></thead>
+    <tbody><% cf.rows.slice().reverse().forEach(r => { %>
+      <tr class="<%= r.warn ? 'rowwarn' : '' %>"><td><b><%= r.label %></b></td><td class="r"><%= short(r.net) %></td><td class="r"><%= short(r.cogs) %></td>
+        <td class="r strong"><%= r.bought == null ? '—' : short(r.bought) %><%= r.quality === 'lower-bound' || r.quality === 'partial' ? '*' : '' %></td>
+        <td class="r"><%= r.build == null ? '—' : rs(r.build) %></td><td class="r"><%= r.ratio == null ? '—' : r.ratio.toFixed(1) + '×' %></td>
+        <td class="small"><%= note(r) %></td></tr>
+    <% }) %></tbody></table></div>
+  <p class="muted small">* A minimum, not the full figure. "Shelves +/−" is bought minus sold at cost: positive means your stock grew.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">How we know</span><h2>What this is built on, and its limits</h2>
+  <ul class="steps">
+    <li><b>Bought</b> is worked out from your lots: each has a purchase date and rate, and its size is what has sold plus what is still in stock. Quanto has no purchase report in what you send, so this is an estimate, not your purchase books.</li>
+    <% if (cf.check) { %><li><b>A second check:</b> over <%= cf.check.windows %> periods between your stock reports, buying worked out from the change in stock was <%= short(cf.check.identity) %>, against <%= short(cf.check.lots) %> from purchase dates: <b><%= Math.abs(cf.check.apart * 100).toFixed(1) %>% apart</b>. Single periods differ more (returns, price changes and report timing).</li><% } else { %><li><b>A second check</b> appears once you have two or more stock reports.</li><% } %>
+    <li>Amounts are before tax. <b>Buying is not paying:</b> we don't know your supplier credit terms, so cash leaves your account later than the month shown.</li>
+    <li>Lots bought before your first month of sales are left out, so the earliest months can look light.</li>
+  </ul>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script type="application/json" id="cf-data"><%- JSON.stringify({ rows: cf.rows.map(r => ({ m: r.month, label: r.label, bought: r.bought, cogs: r.cogs, q: r.quality })), snaps: cf.snaps }).replace(/</g, '\\u003c') %></script>
+<script src="/static/cashflow.js"></script>
+<% } %>
+</main>
+<%- include('partials/foot') %>
