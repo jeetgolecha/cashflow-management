@@ -15,6 +15,7 @@ export function dataDate(orgId: number): string {
   const t = one<{ d: string | null }>("SELECT MAX(day) d FROM sales_lines WHERE org_id=?", orgId)?.d;
   return t ?? new Date().toISOString().slice(0, 10);
 }
+export const hasStock = (orgId: number) => (one<{ n: number }>("SELECT COUNT(*) n FROM stock_snapshots WHERE org_id=?", orgId)?.n ?? 0) > 0;
 export function dataSpan(orgId: number) {
   const r = one<{ a: string | null; b: string | null; n: number }>("SELECT MIN(day) a, MAX(day) b, COUNT(*) n FROM sales_lines WHERE org_id=?", orgId);
   const s = one<{ n: number; d: string | null }>("SELECT COUNT(*) n, MAX(snap) d FROM stock_snapshots WHERE org_id=?", orgId);
@@ -56,11 +57,21 @@ export function overview(orgId: number) {
      FROM sales_lines WHERE org_id=? GROUP BY m ORDER BY m`, orgId).map((r) => ({
     month: r.m, net: r.net, cogs: r.cogs, gm: r.net > 0 ? (r.net - r.cogs) / r.net : 0, disc: r.mrp > 0 ? 1 - r.val / r.mrp : 0,
     partial: isPartial(r.m, span.salesFrom, through) }));
+  // How old the lots were when they sold (needs sales only): fresh lots selling is the healthy pattern.
+  const SALE_AGES = ["Under 30 days", "31-60 days", "61-180 days", "Over 180 days"];
+  const ageRows = all<{ b: number; t: number; v: number; m: number }>(
+    `SELECT CASE WHEN d<=30 THEN 0 WHEN d<=60 THEN 1 WHEN d<=180 THEN 2 ELSE 3 END b, SUM(taxable) t, SUM(value) v, SUM(mrp*qty) m FROM
+       (SELECT s.taxable, s.value, s.mrp, s.qty, julianday(s.day)-julianday(l.purchased) d FROM sales_lines s JOIN lots l ON l.org_id=s.org_id AND l.barcode=s.barcode
+        WHERE s.org_id=? AND s.day>? AND s.day<=? AND s.qty>0) GROUP BY b`, orgId, addDays(through, -90), through);
+  const net90 = ageRows.reduce((a, r) => a + r.t, 0), val90 = ageRows.reduce((a, r) => a + r.v, 0), mrp90 = ageRows.reduce((a, r) => a + r.m, 0);
+  const salesAge = SALE_AGES.map((bucket, i) => ({ bucket, sales: ageRows.find((r) => r.b === i)?.t ?? 0 }));
+  const lastFull = [...months].reverse().find((m) => !m.partial) ?? null;
   const last12 = months.slice(-12);
   const net12 = last12.reduce((a, m) => a + m.net, 0), cogs12 = last12.reduce((a, m) => a + m.cogs, 0);
   const trend = all<{ snap: string; cost: number; aged_cost: number }>("SELECT snap, cost, aged_cost FROM stock_snapshots WHERE org_id=? ORDER BY snap", orgId);
   return {
-    asOf, span, through,
+    asOf, span, through, hasStock: hasStock(orgId), salesAge, lastFull,
+    sales90: { net: net90, fresh: net90 > 0 ? ((salesAge[0].sales + salesAge[1].sales) / net90) : 0, aged: net90 > 0 ? salesAge[3].sales / net90 : 0, discount: mrp90 > 0 ? 1 - val90 / mrp90 : 0 },
     kpi: { stock, units, lots: lots.length, aged, stuck, cover: cogs90 > 0 ? stock / (cogs90 / 90) : null, gm12: net12 > 0 ? (net12 - cogs12) / net12 : null, net12, cogs90 },
     ages, months, trend,
     sections: [...sec.values()].map((s) => {
@@ -144,7 +155,7 @@ export interface SectionPlan {
 }
 
 export const DEFAULT_COVER = 75;
-export function buyPlan(orgId: number, uplift = 0, coverDays = DEFAULT_COVER) {
+export function buyPlan(orgId: number, uplift = 0, coverDays = DEFAULT_COVER, season: (section: string) => number = () => 1) {
   const asOf = dataDate(orgId), span = dataSpan(orgId), through = span.salesTo ?? asOf;
   const lots = lotStats(orgId), coh = cohort(lots, asOf, span.salesFrom);
   const history = span.salesFrom ? days(span.salesFrom, through) : 0;
@@ -183,7 +194,7 @@ export function buyPlan(orgId: number, uplift = 0, coverDays = DEFAULT_COVER) {
   const plans: SectionPlan[] = [];
 
   for (const section of secs) {
-    const daily = ((cogs90.get(section) ?? 0) / 90) * (1 + uplift), forecast = daily * CYCLE_DAYS;
+    const daily = ((cogs90.get(section) ?? 0) / 90) * season(section) * (1 + uplift), forecast = daily * CYCLE_DAYS;   // season: next month vs the last 90 days
     const mine = stockLots.filter((l) => l.section === section);
     const usable = mine.filter((l) => !stuck(l)).reduce((a, l) => a + l.qty * l.cost, 0);
     const target = daily * targetCover, cover = daily > 0 ? usable / daily : null;

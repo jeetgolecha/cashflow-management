@@ -1,0 +1,50 @@
+<%- include('partials/head', { title: 'Clearance · ' + org.name }) %>
+<% const pc = x => Math.round(x * 100) + '%'; const rs = n => '₹' + Math.round(n).toLocaleString('en-IN'); %>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Clearance steps</span>
+      <h1>Where to look, and how deep to mark down</h1>
+      <p><%= org.name %> · from your sales reports, last 3 months through <%= r.through %>.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <div class="kpis four">
+      <div class="kpi"><span>Sales from lots over 6 months old</span><b><%= pc(r.agedTotalShare) %></b><small>of the last 3 months' sales</small></div>
+      <div class="kpi"><span>Brands selling old lots</span><b><%= r.brands.length %></b><small>where old stock probably still sits</small></div>
+      <div class="kpi"><span>First markdown</span><b><%= Math.round(ladder.d1 * 100) %>%</b><small>off MRP, never below cost</small></div>
+      <div class="kpi"><span>Next step</span><b><%= Math.round(ladder.d2 * 100) %>%</b><small>if nothing moves in <%= ladder.t2AfterDays %> days</small></div>
+    </div>
+  </div>
+</section>
+<main class="wrap">
+<section class="card">
+  <span class="eyebrow dark">The steps</span><h2>A clearance plan from your sales</h2>
+  <ol class="steps">
+    <li><b>Find the old stock.</b> The brands below are still selling lots that are more than 6 months old, so that is where old stock sits. Ask the shop to pull out every piece from those brands bought more than 6 months ago.</li>
+    <li><b>Mark it down in two steps.</b> Start at <%= Math.round(ladder.d1 * 100) %>% off MRP. If it has not moved after <%= ladder.t2AfterDays %> days, go to <%= Math.round(ladder.d2 * 100) %>%. The "safe limit" column shows how deep each brand can go before it sells below cost.</li>
+    <li><b>Then bundle or return.</b> What still has not sold after <%= ladder.t2AfterDays + ladder.t3AfterDays %> days: put it in combo offers, ask the supplier about returns, or sell in bulk.</li>
+    <li><b>Hold back on buying.</b> For these brands, order only about a month of sales at a time (see Purchase tips) until the old stock is gone.</li>
+    <li><b>Check next month.</b> After you upload next month's sales, the "Old share" below should fall. If it doesn't, the markdown is too shallow.</li>
+  </ol>
+  <p class="alert warn small" style="margin-top:14px"><b>What this page cannot see.</b> A sales report shows what sold, not what is still on the shelf. Stock that never sold does not appear at all (on one real retailer that was about a third of the stuck stock by value). A list of "lots that stopped selling" from sales alone was wrong nine times out of ten, because most of those lots simply sold out. For a lot-by-lot clearance list, upload a stock report from time to time (<a href="<%= base %>/imports">Import data</a>).</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">By brand</span><h2>Brands whose old lots are still selling</h2>
+  <% if (!r.brands.length) { %><p class="muted">No brand sold meaningful quantities from lots older than 6 months in the last 3 months. Either there is little old stock, or it isn't selling at all, which sales alone can't tell.</p><% } else { %>
+  <div class="scroll"><table>
+    <thead><tr><th>Brand</th><th class="r">Old-lot sales</th><th class="r">Pieces</th><th class="r">Of brand's sales</th><th class="r">Discount now</th><th class="r">Safe limit</th><th>Suggested</th></tr></thead>
+    <tbody><% r.brands.forEach(b => { %>
+      <tr><td><b><%= b.brand %></b><br><span class="muted small"><%= b.sections.join(' · ') %></span></td>
+        <td class="r strong"><%= short(b.agedSales) %></td><td class="r"><%= num(b.agedUnits) %></td><td class="r"><%= pc(b.agedShare) %></td>
+        <td class="r"><%= pc(b.agedDiscount) %></td><td class="r"><%= pc(b.safeDiscount) %></td>
+        <td class="small" style="min-width:260px"><% if (b.safeDiscount < ladder.d1) { %>Little room: markdown only to <%= pc(b.safeDiscount) %>, then return or bundle.
+          <% } else if (b.agedDiscount < ladder.d1 - 0.1) { %>You give only <%= pc(b.agedDiscount) %> on these today. Go to <%= pc(Math.min(ladder.d1, b.safeDiscount)) %>.
+          <% } else { %>Already discounting <%= pc(b.agedDiscount) %>. Go to <%= pc(Math.min(ladder.d2, b.safeDiscount)) %> if it still isn't moving.<% } %></td></tr>
+    <% }) %></tbody></table></div>
+  <p class="muted small">"Old-lot sales" are the last 3 months. "Discount now" is what you give on those old lots today. "Safe limit" is how far below MRP these brands' old lots can be priced before they sell at less than cost plus tax, using what they actually cost and were priced at.</p>
+  <% } %>
+</section>
+</main>
+<%- include('partials/foot') %>

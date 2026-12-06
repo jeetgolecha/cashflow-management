@@ -1,0 +1,91 @@
+<%- include('partials/head', { title: 'Season · ' + org.name }) %>
+<%
+  const x = n => (Math.round(n * 10) / 10).toFixed(1) + '×';
+  const next = up.find(u => u.occ.kind === 'festival' && u.daysTo >= -u.occ.def.after) || up[0];
+  let mean = 1; if (m.enough) { let s = 0; for (let i = 0; i < 30; i++) s += m.index('ALL', new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10)); mean = s / 30; }
+  const when = u => u.occ.peak ? (u.daysTo > 0 ? 'in ' + u.daysTo + ' days' : u.daysTo === 0 ? 'today' : 'on now') : (u.daysTo > 0 ? 'starts in ' + u.daysTo + ' days' : 'on now');
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Season</span>
+      <h1>What the calendar means for your shop</h1>
+      <p><%= org.name %> · <%= regionName %> calendar · learned from your sales through <%= m.end || '—' %>.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <div class="kpis four">
+      <div class="kpi"><span>Next season</span><b style="font-size:24px"><%= next ? next.occ.name : '—' %></b><small><%= next ? when(next) + (next.occ.peak ? ' · ' + next.occ.peak : '') : 'nothing in the next 4 months' %></small></div>
+      <div class="kpi"><span>Next 30 days vs your normal</span><b><%= m.enough ? x(mean) : '—' %></b><small>expected busyness of the whole shop</small></div>
+      <div class="kpi"><span>Seasons learned from your sales</span><b><%= m.seasonsSeen %></b><small><%= m.enough ? 'the rest use starting estimates' : 'needs about 5 months of sales' %></small></div>
+      <div class="kpi"><span>Normal trading, vs a year ago</span><b><%= yoyLevel === null ? '—' : (yoyLevel >= 0 ? '+' : '') + Math.round(yoyLevel * 100) + '%' %></b><small><%= yoyLevel === null ? 'needs 15 months of sales' : 'festivals removed' %></small></div>
+    </div>
+  </div>
+</section>
+<main class="wrap">
+<% if (!covers) { %><p class="alert warn">The festival date table runs out before the end of this period. Dates for later years need to be added.</p><% } %>
+<% if (!m.start) { %>
+  <section class="card empty"><span class="eyebrow dark">No sales yet</span><h2>Upload your sales to see your seasons</h2><p><a class="btn-sm" href="<%= base %>/imports">Import data →</a></p></section>
+<% } else { %>
+<section class="card">
+  <span class="eyebrow dark">Sales and the season</span><h2>Weekly sales against your normal level</h2>
+  <div class="chart" style="height:280px"><canvas id="seasonChart" aria-label="Weekly sales against normal level and forecast"></canvas></div>
+  <p class="muted small">Bars are weekly net sales. The line is your normal level with festivals taken out. The dotted line is what the calendar suggests for the coming weeks.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Coming up</span><h2>The next four months</h2>
+  <% if (!up.length) { %><p class="muted">No season in the next four months.</p><% } else { %>
+  <div class="scroll"><table>
+    <thead><tr><th>Season</th><th>When</th><th class="r">Lift on normal</th><th>Based on</th><th>What it means for buying</th></tr></thead>
+    <tbody><% up.forEach(u => { const L = u.all ? u.all.lift : 1; const top = u.cats.filter(c => c.info.category !== 'OTHER').sort((a, b) => b.info.lift - a.info.lift);
+      const lull = u.occ.kind === 'lull'; %>
+      <tr>
+        <td><b><%= u.occ.name %></b><br><span class="muted small"><%= note(u.occ.id) %></span></td>
+        <td class="num"><%= u.occ.peak ? u.occ.peak : u.occ.start + ' to ' + u.occ.end %><br><span class="muted small"><%= when(u) %><%= u.occ.peak ? ' · shopping builds from ' + u.occ.start : '' %></span></td>
+        <td class="r strong"><%= x(L) %></td>
+        <td class="small"><%= u.all && u.all.seen > 0 ? 'Your own sales, ' + u.all.seen + (u.all.seen === 1 ? ' year' : ' years') : 'Starting estimate (not yet seen in your sales)' %></td>
+        <td class="small" style="min-width:300px">
+          <% if (lull && L < 0.95) { %>Quieter than normal. Buy less, and plan an offer to keep footfall.
+          <% } else if (lull) { %>Not a quiet spell for your shop in past years: keep trading as normal.
+          <% } else if (L >= 1.5) { %>A major season. Stock should be on the shelf by <b><%= u.occ.start %></b>, so place orders early enough for delivery before that.
+          <% } else if (L >= 1.15) { %>A moderate lift. Top up the sections named here about a week before <%= u.occ.start %>.
+          <% } else { %>Little effect on your sales.<% } %>
+          <% if (u.all && u.all.seen > 0 && !(lull && L >= 0.95)) { %><br><span class="muted"><%= lull ? 'Quietest' : 'Strongest' %>: <%= (lull ? [...top].reverse() : top).slice(0, 3).map(c => names[c.category] + ' ' + x(c.info.lift)).join(', ') %></span><% } %>
+        </td>
+      </tr>
+    <% }) %></tbody></table></div>
+  <% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">What your shop has taught us</span><h2>Seasons seen in your sales</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Season</th><th class="r">Times seen</th><th class="r">Your lift</th><th class="r">Used for forecasts</th><th>Note</th></tr></thead>
+    <tbody><% learned.filter(l => l.seen > 0).forEach(l => { %>
+      <tr><td><b><%= l.name %></b></td><td class="r"><%= l.seen %></td><td class="r"><%= l.own ? x(l.own) : '—' %></td><td class="r strong"><%= x(l.lift) %></td>
+        <td class="small muted"><%= l.seen === 1 ? 'Seen once. Blended with a starting estimate until it repeats.' : 'Seen ' + l.seen + ' times. Recent years count more.' %></td></tr>
+    <% }) %>
+    <% if (!learned.some(l => l.seen > 0)) { %><tr><td colspan="5" class="muted">Nothing learned yet. This needs about five months of sales that include a season.</td></tr><% } %></tbody></table></div>
+  <p class="muted small">"Lift" is how much busier the shop was during the season than its normal level for those days (1.0× is normal, 0.9× is quieter). Each year's data updates these numbers, with recent years counting more, so changing habits and the shop's own growth are picked up.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">What is changing</span><h2>Year on year</h2>
+  <% if (!yoy) { %><p class="muted">Needs about 18 months of sales to compare the last 6 months with the same 6 months a year earlier. Until then the engine uses your normal level and the seasons above.</p>
+  <% } else { %>
+  <p>The last 6 months sold <b><%= (yoy.totalGrowth >= 0 ? '+' : '') + Math.round(yoy.totalGrowth * 100) %>%</b> against the same 6 months a year earlier. Shares below are share of sales, so festivals cancel out.</p>
+  <div class="split">
+    <div><h3>Gaining share</h3><table><tbody><% yoy.risers.forEach(r => { %><tr><td><%= r.name %></td><td class="r"><%= (r.shift * 100).toFixed(1) %> pts</td><td class="r muted small"><%= (r.growth >= 0 ? '+' : '') + Math.round(r.growth * 100) %>%</td></tr><% }) %><% if (!yoy.risers.length) { %><tr><td class="muted">Nothing stands out.</td></tr><% } %></tbody></table></div>
+    <div><h3>Losing share</h3><table><tbody><% yoy.fallers.forEach(r => { %><tr><td><%= r.name %></td><td class="r"><%= (r.shift * 100).toFixed(1) %> pts</td><td class="r muted small"><%= (r.growth >= 0 ? '+' : '') + Math.round(r.growth * 100) %>%</td></tr><% }) %><% if (!yoy.fallers.length) { %><tr><td class="muted">Nothing stands out.</td></tr><% } %></tbody></table></div>
+  </div>
+  <h3>Price bands</h3>
+  <table><tbody><% yoy.bands.forEach(b => { %><tr><td><%= b.name %></td><td class="r"><%= Math.round(b.shareThen * 100) %>% → <%= Math.round(b.shareNow * 100) %>% of sales</td><td class="r muted small"><%= (b.growth >= 0 ? '+' : '') + Math.round(b.growth * 100) %>%</td></tr><% }) %></tbody></table>
+  <% } %>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script type="application/json" id="season-data"><%- JSON.stringify(weekly).replace(/</g, '\\u003c') %></script>
+<script src="/static/season.js"></script>
+<% } %>
+</main>
+<%- include('partials/foot') %>

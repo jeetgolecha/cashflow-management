@@ -23,14 +23,41 @@ npm run typecheck
 
 ## What it does
 
-Each month a client uploads two Quanto Excel exports (**Import data** tab): the sales report and the stock report.
-Every page then updates from their own data:
+**The monthly model:** at the end of each month the client uploads that month's Quanto **sales report**: one report per month,
+covering that one month. A stock report is optional and unlocks more.
 
-- **Overview**: stock at cost, stuck stock, days of cover, margin, sales and stock trends, stock age, by section.
-- **Buy plan**: what and how much to buy next 30 days, by section, price band and supplier (open-to-buy, a fresh-lot
-  minimum learned from their own sales, and stuck stock excluded). Target cover and a sales adjustment are settings.
-- **Suppliers**: supplier, brand and section scorecards (how much of a lot sells within 60 days).
-- **Clearance**: markdown ladder with price floors, batches, CSV export, tracking.
+From sales alone:
+- **Overview**: net sales and margin by month, discount, and how old the lots were when they sold.
+- **Purchase tips**: for each brand, whether to reorder freely, buy as normal or buy carefully, the price range to buy in,
+  and a ceiling per order. For brands with little history, the price range by product. The verdicts use two signals that
+  held up when tested on a real retailer's history: the share of a brand's sales from fresh lots (under 60 days old) and
+  from old lots (over 180 days). Trend, discount and margin are shown but never decide a verdict (they didn't predict).
+- **Clearance steps**: brands whose old lots are still selling (where old stock sits), the markdown depth that stays above cost,
+  and a step-by-step plan.
+
+### Seasons (South India)
+
+Each company has a **region** (Tamil Nadu, Kerala, Karnataka, Andhra/Telangana; set by an admin on the Admin page), which picks
+its festival calendar. The **Season** tab and the purchase tips and buy plan use it:
+
+- Seasons are tied to the *event*, not the calendar week. Lunar festivals (Diwali, Navaratri/Dasara, Onam, Vinayaka Chaturthi,
+  Ugadi, Eid, Bakrid) come from a dated table for 2025-2028 (`src/calendar.ts`); solar-calendar seasons (Pongal/Sankranti,
+  Tamil New Year/Vishu, Christmas, Aadi masam / Karkidakam, Margazhi) are fixed by the sun. Refresh the table each January;
+  Eid depends on moon sighting.
+- `src/seasonality.ts` learns each event's lift per product category from the company's own sales (robust rolling-median
+  baseline; recent years weigh more), blends it with a starting estimate until the event has repeated, and forecasts the coming
+  month from the current *deseasonalised* level. Aadi masam, for example, is a lull in the textbook but not for a shop that runs
+  Aadi offers: the data decides.
+- Year on year: normal trading level against a year ago, and products and price bands gaining or losing share (needs ~18 months).
+- Tested walk-forward on one real retailer (10 month-ends, data only up to each date): forecast error for the next 30 days fell from
+  30% (trailing average) to 22%. Gains are in festival months (September forecast off by 7% against 38% for the trailing average;
+  Diwali month 29% against 61%); ordinary months are noisier and not always better. Starting estimates come from that one
+  retailer (halved toward "no effect"), so treat the first year as indicative and expect it to sharpen as each season repeats.
+
+A sales report cannot show what is still on the shelf (stock that never sold is invisible, and a "stopped selling" list built
+from sales alone was wrong nine times in ten). When a stock report is also uploaded the app adds:
+- **Clearance**: lot-by-lot markdown ladder with price floors, batches, CSV export and tracking.
+- **Buy plan**: open-to-buy by section, price band and supplier. **Suppliers**: sell-through scorecards.
 
 ## Importing
 
@@ -40,7 +67,7 @@ Upload on the **Import data** tab, or from the command line (creates the company
 DB_PATH=/path/to/your.db node src/importcli.ts "Company name" sales-*.xlsx stock-*.xlsx
 ```
 
-- Sales files replace whatever is held for the dates they cover, so re-uploading a month is safe.
+- **One sales report per month.** Web uploads must cover a single calendar month; a file spanning two months is rejected, and a month already held is rejected unless "Replace" is ticked (a replace swaps the whole month). The command line has no such limit, so history can be loaded in bulk.
 - Stock files become the current stock when newest; older ones add a point to the stock trend. The stock date is read from
   the file name (`SHOP-30.11.2026.xlsx`) or entered on upload.
 - Columns are matched by header name, so layout drift between Quanto exports is tolerated. Rows that can't be read are
@@ -50,7 +77,7 @@ DB_PATH=/path/to/your.db node src/importcli.ts "Company name" sales-*.xlsx stock
 ## Layout
 
 - `src/quanto.ts` reads and cleans Quanto files (no database). `src/importer.ts` loads them (one transaction per file).
-- `src/reports.ts` overview, scorecards, buy plan. `src/clearance.ts` ladder, floors, batches, tracking.
+- `src/calendar.ts` festival calendar and regions. `src/seasonality.ts` learned seasons, forecast, year on year. `src/tips.ts` purchase tips and sales-only clearance steps. `src/reports.ts` overview, scorecards, buy plan. `src/clearance.ts` ladder, floors, batches, tracking.
 - `src/pages.ts` company pages and upload (customers use their own company; admins pick one). `src/server.ts` auth, admin.
 - `src/seed.ts` generates two sample companies and loads them through the same importer.
 - Customers only see their own company (from the session); admins see all companies and manage users.
@@ -65,7 +92,7 @@ live in `LADDER` in `src/clearance.ts`; tax is a flat 5% (`GST`) until real tax 
 
 ## Known limits
 
-- Seasonality is not applied automatically until there are two full years of data; the buy plan has an adjustment box.
+- Seasons start from estimates measured on one retailer and are replaced by each company's own history; only 1-2 occurrences exist in the first 18 months. Festival dates are tabled to 2028.
 - The buy plan does not know supplier minimums, lead times, cash on hand or open orders.
 - Reports are computed on each view (a few seconds on a full history); cache them if clients grow.
 - Quanto only for now; other billing systems need their own reader in `src/quanto.ts`.

@@ -1,5 +1,7 @@
 <%
-  const tabs = [['overview', 'Overview', ''], ['buy-plan', 'Buy plan', '/buy-plan'], ['suppliers', 'Suppliers', '/suppliers'], ['clearance', 'Clearance', '/clearance'], ['imports', 'Import data', '/imports']];
+  const tabs = [['overview', 'Overview', ''], ['po-tips', 'Purchase tips', '/po-tips'], ['season', 'Season', '/season'], ['clearance', 'Clearance', '/clearance']];
+  if (locals.stock) tabs.push(['buy-plan', 'Buy plan', '/buy-plan'], ['suppliers', 'Suppliers', '/suppliers']);
+  tabs.push(['imports', 'Import data', '/imports']);
 %>
 <nav class="tabs" aria-label="Company sections">
   <% tabs.forEach(t => { %><a class="<%= tab === t[0] ? 'on' : '' %>" href="<%= (base + t[2]) || '/' %>"><%= t[1] %></a><% }) %>

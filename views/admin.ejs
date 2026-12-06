@@ -14,15 +14,18 @@
   <span class="eyebrow dark">Clients</span>
   <h2>Companies</h2>
   <div class="scroll"><table>
-    <thead><tr><th>Company</th><th>City</th><th class="r">Stock at cost</th><th class="r">Stuck stock</th><th>Data up to</th><th></th></tr></thead>
+    <thead><tr><th>Company</th><th>City</th><th>Region (festival calendar)</th><th class="r">Stock at cost</th><th class="r">Stuck stock</th><th>Data up to</th><th></th></tr></thead>
     <tbody><% orgs.forEach(o => { %>
-      <tr><td><%= o.name %></td><td><%= o.city || '' %></td><td class="r"><%= short(o.kpi.stock) %></td>
+      <tr><td><%= o.name %></td><td><%= o.city || '' %></td>
+        <td><form method="post" action="/admin/orgs/<%= o.id %>/region" class="inline" style="margin:0"><input type="hidden" name="_csrf" value="<%= csrf %>">
+          <select name="region" aria-label="Region for <%= o.name %>"><% Object.keys(regions).forEach(k => { %><option value="<%= k %>" <%= o.region === k ? 'selected' : '' %>><%= regions[k] %></option><% }) %></select>
+          <button class="link">Save</button></form></td><td class="r"><%= short(o.kpi.stock) %></td>
         <td class="r strong"><%= short(o.kpi.stuck) %></td><td class="small"><%= o.kpi.stockDate ? 'stock ' + o.kpi.stockDate : 'no stock yet' %><br><%= o.kpi.salesTo ? 'sales ' + o.kpi.salesTo : 'no sales yet' %></td>
         <td><a href="/admin/orgs/<%= o.id %>">Open dashboard →</a></td></tr>
     <% }) %></tbody></table></div>
   <form method="post" action="/admin/orgs" class="inline">
     <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <input name="name" placeholder="New company name" required><input name="city" placeholder="City">
+    <input name="name" placeholder="New company name" required><input name="city" placeholder="City"><select name="region" aria-label="Region"><% Object.keys(regions).forEach(k => { %><option value="<%= k %>"><%= regions[k] %></option><% }) %></select>
     <button class="primary">Add company</button>
   </form>
 </section>

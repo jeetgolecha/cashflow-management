@@ -11,9 +11,23 @@ import { all, one } from "./db.ts";
 import { applyBatch, batchCsv, batchLots, clearanceView, GST, LADDER } from "./clearance.ts";
 import { startImport } from "./importer.ts";
 import { snapshotDateFromName } from "./quanto.ts";
-import { buyPlan, DEFAULT_COVER, overview, planCsv, scorecards } from "./reports.ts";
+import { buyPlan, DEFAULT_COVER, hasStock, overview, planCsv, scorecards } from "./reports.ts";
+import { purchaseTips, runDown } from "./tips.ts";
+import { addDays, calendarCovers, eventNote, isRegion, REGIONS } from "./calendar.ts";
+import type { Region } from "./calendar.ts";
+import { buildModel, CATEGORY_NAMES, categoryOf, seasonRatio, upcoming, weeklyView, yearOnYear } from "./seasonality.ts";
 
-export interface Org { id: number; name: string; city: string | null }
+const regionOf = (org: Org): Region => (isRegion(org.region) ? org.region : "TN");
+/** The season model for a company plus the date its coming-month figures start from. */
+function seasonFor(org: Org) {
+  const m = buildModel(org.id, regionOf(org));
+  const from = m.end ? addDays(m.end, 1) : new Date().toISOString().slice(0, 10);
+  const next = m.enough ? upcoming(m, from, 45, regionOf(org)).filter((u) => u.occ.kind === "festival" || u.occ.start <= addDays(from, 30)).sort((a, b) => a.daysTo - b.daysTo)[0] : undefined;
+  const label = next ? (next.daysTo > 0 ? `${next.occ.name} in ${next.daysTo} days` : `${next.occ.name} season now`) : "";
+  return { m, from, label };
+}
+
+export interface Org { id: number; name: string; city: string | null; region: string }
 type Resolve = (req: Request, res: Response) => Org | undefined;
 type Guard = (req: Request, res: Response, next: NextFunction) => void;
 
@@ -43,11 +57,27 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
   const notFound = (res: Response) => res.status(404).render("error", { message: "Company not found." });
   const page = (sub: string, h: (org: Org, req: Request, res: Response) => void) =>
     app.get(prefix + sub || "/", requireLogin, guard, (req, res) => { const org = resolve(req, res); if (!org) return void notFound(res); h(org, req, res); });
-  const common = (org: Org, tab: string) => ({ org, adminView: admin, base: base(org), tab });
+  const common = (org: Org, tab: string) => ({ org, adminView: admin, base: base(org), tab, stock: hasStock(org.id) });
 
   page("", (org, _req, res) => res.render("dashboard", { ...common(org, "overview"), m: overview(org.id), today: new Date().toISOString().slice(0, 10) }));
 
+  page("/po-tips", (org, req, res) => {
+    const sn = seasonFor(org);
+    const t = purchaseTips(org.id, undefined, { season: (secs) => seasonRatio(sn.m, secs.length ? categoryOf(secs[0]) : "ALL", sn.from) }), all_ = req.query.all === "1";
+    const list = t.brands.filter((b) => all_ || b.kind !== "Too little data"), n = Math.round(num(req.query.n, 40, 20, 400));
+    res.render("potips", { ...common(org, "po-tips"), seasonLabel: sn.label, regionName: REGIONS[regionOf(org)], t, shown: list.slice(0, n), n, total: list.length, more: list.length - n, showAll: all_, hidden: t.brands.length - t.brands.filter((b) => b.kind !== "Too little data").length });
+  });
+
+  page("/season", (org, _req, res) => {
+    const sn = seasonFor(org), region = regionOf(org), m = sn.m;
+    const up = m.enough ? upcoming(m, sn.from, 120, region).sort((a, b) => a.daysTo - b.daysTo) : [];
+    const learned = [...m.lifts.values()].filter((l) => l.category === "ALL").sort((a, b) => b.seen - a.seen || Math.abs(Math.log(b.lift)) - Math.abs(Math.log(a.lift)));
+    res.render("season", { ...common(org, "season"), m, from: sn.from, up, learned, regionName: REGIONS[region], weekly: weeklyView(org.id, m).weeks,
+      yoy: m.start ? yearOnYear(org.id, m.end, m.start) : null, yoyLevel: m.yoy(), names: CATEGORY_NAMES, note: eventNote, covers: calendarCovers(sn.from) && calendarCovers(addDays(sn.from, 120)) });
+  });
+
   page("/suppliers", (org, req, res) => {
+    if (!hasStock(org.id)) return void res.redirect(`${base(org)}/po-tips`);
     const by = ["supplier", "brand", "section"].includes(String(req.query.by)) ? String(req.query.by) as "supplier" | "brand" | "section" : "supplier";
     const sc = scorecards(org.id), all_ = req.query.all === "1";
     const rows = sc[by].filter((r) => all_ || r.verdict !== "Too little data");
@@ -55,19 +85,23 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
   });
 
   page("/buy-plan", (org, req, res) => {
-    const uplift = num(req.query.adjust, 0, -80, 200) / 100, cover = num(req.query.cover, DEFAULT_COVER, 30, 180);
-    res.render("buyplan", { ...common(org, "buy-plan"), plan: buyPlan(org.id, uplift, cover), adjust: Math.round(uplift * 100), cover, defaultCover: DEFAULT_COVER });
+    if (!hasStock(org.id)) return void res.redirect(`${base(org)}/po-tips`);
+    const sn = seasonFor(org), uplift = num(req.query.adjust, 0, -80, 200) / 100, cover = num(req.query.cover, DEFAULT_COVER, 30, 180);
+    res.render("buyplan", { ...common(org, "buy-plan"), plan: buyPlan(org.id, uplift, cover, (sec) => seasonRatio(sn.m, categoryOf(sec), sn.from)), seasonLabel: sn.label, adjust: Math.round(uplift * 100), cover, defaultCover: DEFAULT_COVER });
   });
   app.get(prefix + "/buy-plan/export", requireLogin, guard, (req, res) => {
     const org = resolve(req, res); if (!org) return void notFound(res);
-    const plan = buyPlan(org.id, num(req.query.adjust, 0, -80, 200) / 100, num(req.query.cover, DEFAULT_COVER, 30, 180));
+    const sn = seasonFor(org), plan = buyPlan(org.id, num(req.query.adjust, 0, -80, 200) / 100, num(req.query.cover, DEFAULT_COVER, 30, 180), (sec) => seasonRatio(sn.m, categoryOf(sec), sn.from));
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="buy-plan-${plan.through}.csv"`);
     res.send(planCsv(plan));
   });
 
   // ---- clearance ----
-  page("/clearance", (org, req, res) => res.render("clearance", { ...common(org, "clearance"), v: clearanceView(org.id), ladder: LADDER, gst: GST, msg: req.query.msg ?? null }));
+  page("/clearance", (org, req, res) => {
+    if (!hasStock(org.id)) return void res.render("clearance-steps", { ...common(org, "clearance"), r: runDown(org.id), ladder: LADDER });
+    res.render("clearance", { ...common(org, "clearance"), v: clearanceView(org.id), ladder: LADDER, gst: GST, msg: req.query.msg ?? null });
+  });
   app.get(prefix + "/clearance/export", requireLogin, guard, (req, res) => {
     const org = resolve(req, res); if (!org) return void notFound(res);
     const lots = batchLots(org.id, String(req.query.key ?? ""));
@@ -108,7 +142,7 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
       if (bad) { drop(); return void importsPage(org, res, { err: `"${bad.originalname}" isn't a real Excel (.xlsx) file.` }); }
       const stockDate = isDate(req.body.stock_date) ? req.body.stock_date : null;
       const named = files.map((f) => ({ path: f.path, name: path.basename(Buffer.from(f.originalname, "latin1").toString("utf8")).slice(0, 200) }));
-      startImport(org.id, res.locals.auth.email, named, stockDate);
+      startImport(org.id, res.locals.auth.email, named, stockDate, { strict: true, replace: req.body.replace === "1" });
       res.redirect(`${base(org)}/imports?msg=${encodeURIComponent(`${files.length} file${files.length > 1 ? "s" : ""} received. They are being read now. This page refreshes by itself.`)}`);
     });
   });

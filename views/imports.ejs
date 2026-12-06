@@ -5,7 +5,7 @@
     <div class="hero-head">
       <span class="eyebrow">Monthly import</span>
       <h1>Import your Quanto data</h1>
-      <p><%= org.name %> · send us this month's sales and stock reports and every page updates.</p>
+      <p><%= org.name %> · at the end of each month, upload that month's sales report. Every page updates.</p>
       <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
     </div>
     <%- include('partials/orgnav') %>
@@ -21,18 +21,19 @@
     <form method="post" action="<%= base %>/imports" enctype="multipart/form-data" class="dropzone">
       <input type="hidden" name="_csrf" value="<%= csrf %>">
       <p style="margin-top:0"><input type="file" name="files" accept=".xlsx" multiple required></p>
-      <label class="small" style="display:block;margin-bottom:14px"><b>Stock date</b> (only if a stock file's name has no date)<br>
-        <input type="date" name="stock_date"></label>
+      <label class="small" style="display:block;margin-bottom:10px"><input type="checkbox" name="replace" value="1"> <b>Replace</b> a month I already uploaded (use this for a corrected report)</label>
+      <details class="more" style="margin:0 0 14px"><summary>Uploading a stock report too?</summary>
+        <label class="small" style="display:block;margin-top:8px"><b>Stock date</b> (only if the stock file's name has no date)<br><input type="date" name="stock_date"></label></details>
       <button class="primary">Upload and import</button>
     </form>
-    <p class="muted small">Excel (.xlsx) only, up to <%= maxMb %> MB per file. You can send several at once. Re-uploading a month is safe: it replaces what we held for those dates.</p>
+    <p class="muted small">Excel (.xlsx) only, up to <%= maxMb %> MB. <b>One sales report per month</b>, covering that one month. A report that spans two months is turned away, and so is a month already uploaded unless you tick Replace.</p>
   </div>
   <div class="card">
     <span class="eyebrow dark">Every month</span><h2>What to send</h2>
     <ol class="steps">
-      <li>In Quanto, export the <b>sales report</b> for the month (or the days since your last upload) to Excel.</li>
-      <li>Export the <b>stock report</b> as at month end. Name it with the date, like <code>SHOP-30.11.2026.xlsx</code>.</li>
-      <li>Upload both here. Reading a month takes a minute or two.</li>
+      <li>In Quanto, export the <b>sales report</b> for the month that just ended, as Excel.</li>
+      <li>Upload it here. One file per month, no overlap with other months. Reading it takes a minute or two.</li>
+      <li><b>Optional:</b> a <b>stock report</b> (name it with the date, like <code>SHOP-30.11.2026.xlsx</code>) unlocks the lot-by-lot clearance list, the buy plan and supplier scorecards. Without it you still get purchase tips and clearance steps by brand.</li>
     </ol>
     <p class="muted small"><b>Held now:</b> sales <%= cov.a ? cov.a + ' to ' + cov.b : 'none yet' %> · stock reports <%= snaps.length ? snaps.join(', ') : 'none yet' %><%= snaps.length >= 6 ? ' (latest six)' : '' %>.</p>
   </div>

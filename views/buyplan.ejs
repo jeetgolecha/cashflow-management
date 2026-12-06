@@ -35,7 +35,7 @@
     <button class="primary sm">Recalculate</button>
     <a class="btn-sm" href="<%= base %>/buy-plan/export?cover=<%= cover %>&adjust=<%= adjust %>">Download CSV</a>
   </form>
-  <p class="muted small">Sales are forecast from the last 90 days. <b>Use the adjustment for the season ahead</b>: if the last 90 days included a festival, enter a negative number; if a festival is coming, enter a positive one. Seasonality isn't applied automatically until there are two full years of data, because festival dates move and one prior year can mislead.
+  <p class="muted small">Sales are forecast from the last 90 days, <b>scaled for the coming season</b> using your festival calendar and what your own sales show for each season<%= seasonLabel ? ' (' + seasonLabel + ')' : '' %>. The adjustment is for anything the calendar can't know, such as a promotion or a new store.
     <%= defaultCover !== cover ? 'Default cover is ' + defaultCover + ' days.' : '' %></p>
 </section>
 
@@ -80,7 +80,7 @@
 <section class="card">
   <span class="eyebrow dark">How this is worked out</span><h2>The method, and its limits</h2>
   <ol class="steps">
-    <li><b>Next 30 days' sales</b> = your average daily cost of sales over the last 90 days × 30, then your adjustment.</li>
+    <li><b>Next 30 days' sales</b> = your average daily cost of sales over the last 90 days × 30, scaled by how busy the coming month is expected to be against those 90 days (festival calendar and your own seasons), then your adjustment.</li>
     <li><b>Sellable stock</b> = stock at cost, leaving out stuck stock (older than 180 days with no sale for 90 days). That stock isn't counted on to sell.</li>
     <li><b>Budget</b> = expected sales + the stock you want at the end (target cover × daily sales) − sellable stock.</li>
     <li><b>Fresh-lot minimum</b>: new lots drive a large share of your sales, so each section keeps buying at least enough to supply <%= Math.round(plan.floorShare * 100) %>% of its sales from lots under 30 days old (about half of your own usual share). Only about <%= Math.round(plan.defaultS30 * 100) %>% of a new lot's value sells in its first month, so that takes more buying than the sales it supplies.</li>

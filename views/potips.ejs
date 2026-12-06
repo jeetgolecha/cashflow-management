@@ -1,0 +1,85 @@
+<%- include('partials/head', { title: 'Purchase tips · ' + org.name }) %>
+<%
+  const tag = { 'Reorder freely': 'v-scaleup', 'Buy as normal': 'v-hold', 'Buy carefully': 'v-cutback', 'Too little data': '' };
+  const scored = t.brands.filter(b => b.kind !== 'Too little data');
+  const count = k => scored.filter(b => b.kind === k).length;
+  const share = k => scored.reduce((a, b) => a + (b.kind === k ? b.shareOfSales : 0), 0);
+  const r = n => '₹' + Math.round(n).toLocaleString('en-IN');
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Before you place an order</span>
+      <h1>Purchase tips by brand</h1>
+      <p><%= org.name %> · built from the last six months of sales, through <%= t.through %>.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <% if (t.hasHistory) { %>
+    <div class="kpis four">
+      <div class="kpi"><span>Brands with enough sales to advise on</span><b><%= scored.length %></b><small><%= hidden %> more have too little data</small></div>
+      <div class="kpi"><span>Reorder freely</span><b><%= count('Reorder freely') %></b><small><%= Math.round(share('Reorder freely') * 100) %>% of your sales</small></div>
+      <div class="kpi"><span>Buy as normal</span><b><%= count('Buy as normal') %></b><small><%= Math.round(share('Buy as normal') * 100) %>% of your sales</small></div>
+      <div class="kpi bad"><span>Buy carefully</span><b><%= count('Buy carefully') %></b><small><%= Math.round(share('Buy carefully') * 100) %>% of your sales</small></div>
+    </div>
+    <% } %>
+  </div>
+</section>
+<main class="wrap">
+<% if (!t.hasHistory) { %>
+  <section class="card empty"><span class="eyebrow dark">Not enough sales yet</span><h2>Upload a few months of sales</h2>
+    <p>Tips need at least two months of sales reports. Upload each month's report and this page fills in.</p>
+    <p><a class="btn-sm" href="<%= base %>/imports">Import data →</a></p></section>
+<% } else { %>
+<% if (seasonLabel) { %><p class="alert warn"><b>Season ahead: <%= seasonLabel %>.</b> Per-order ceilings below are already scaled for the coming month where your sales show a season. <a href="<%= base %>/season">See the season calendar</a>.</p><% } %>
+<section class="card">
+  <span class="eyebrow dark">How to read this</span><h2>What the tips are based on</h2>
+  <div class="split">
+    <div><p><b>Fresh share</b>: how much of a brand's sales come from lots bought less than 2 months earlier. When this is high, new stock sells soon after it arrives.</p>
+      <p><b>Old share</b>: how much comes from lots bought more than 6 months earlier. When this is high, the brand is selling through old stock, which means its stock took a long time to sell.</p></div>
+    <div><p>Tested on a real retailer's history, brands with <b>65%+ fresh and under 20% old</b> left 9 to 15 points less unsold stock afterwards, at every one of five dates tested. Brands with <b>under 45% fresh or 20%+ old</b> left more unsold at four of the five.</p>
+      <p class="muted small">Trend, discount and margin did not predict consistently, so they are shown for information and do not decide the tip. A tip is a prompt to look closer, not a guarantee.</p></div>
+  </div>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">By brand</span><h2>What to do when you order</h2>
+  <div class="pillbar">
+    <a class="<%= !showAll ? 'on' : '' %>" href="<%= base %>/po-tips?n=<%= n %>">Brands with enough sales</a>
+    <a class="<%= showAll ? 'on' : '' %>" href="<%= base %>/po-tips?all=1&n=<%= n %>">Include little-data brands (<%= hidden %>)</a>
+    <% if (more > 0) { %><a href="<%= base %>/po-tips?n=<%= n + 60 %><%= showAll ? '&all=1' : '' %>">Show 60 more</a><% } %>
+  </div>
+  <% shown.forEach(b => { %>
+  <div class="brand-row">
+    <div class="brand-head">
+      <div><b class="brand-name"><%= b.brand %></b> <span class="tag <%= tag[b.kind] %>"><%= b.kind %></span><br><span class="muted small"><%= b.sections.join(' · ') %></span></div>
+      <% if (b.range && b.kind !== 'Too little data') { %><div class="brand-buy"><span class="small muted">Buy pieces priced</span><b><%= r(b.range.low) %> to <%= r(b.range.high) %></b><span class="small muted">up to <%= num(b.capUnits) %> pieces (<%= short(b.capCost) %>) per order<%= Math.abs(b.season - 1) >= 0.15 ? ' · season ' + (b.season >= 1 ? '+' : '') + Math.round((b.season - 1) * 100) + '%' : '' %></span></div><% } %>
+    </div>
+    <p class="chips">
+      <span><b><%= short(b.sales) %></b> sales, 6 mo</span><span><b><%= num(b.unitsPerMonth) %></b> pieces / month</span>
+      <span><b><%= Math.round(b.freshShare * 100) %>%</b> from fresh lots</span><span><b><%= Math.round(b.agedShare * 100) %>%</b> from old lots</span>
+      <span><b><%= Math.round(b.discount * 100) %>%</b> discount</span><span><b><%= Math.round(b.margin * 100) %>%</b> margin</span>
+    </p>
+    <p class="small tiptext"><%= b.tip %></p>
+    <% if (b.range && b.kind !== 'Too little data') { %><details class="more"><summary>Price bands for <%= b.brand %></summary>
+      <div class="scroll"><table><thead><tr><th>Sale rate</th><th class="r">Pieces</th><th class="r">Sales</th><th class="r">Profit / piece</th></tr></thead><tbody>
+      <% b.range.bands.filter(x => x.unitShare > 0).forEach(x => { %><tr><td><%= x.name %></td><td class="r"><%= Math.round(x.unitShare * 100) %>%</td><td class="r"><%= Math.round(x.salesShare * 100) %>%</td><td class="r"><%= r(x.marginPerUnit) %></td></tr><% }) %>
+      </tbody></table></div></details><% } %>
+  </div>
+  <% }) %>
+  <p class="muted small">"Per order" is a ceiling: about one to two months of that brand's recent sales depending on the tip, so one order never buys far more than you sell. It does not know what is already on your shelf. Showing <%= shown.length %> of <%= total %>.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">When the brand isn't clear</span><h2>Price range to buy, by product</h2>
+  <p class="muted">For new brands or brands with little history: the price range in which most of this product's pieces actually sell.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Product</th><th>Section</th><th class="r">Pieces, 6 mo</th><th class="r">Sales</th><th>Price range to buy</th><th class="r">Share of pieces in range</th><th>Best profit band</th></tr></thead>
+    <tbody><% t.products.slice(0, 40).forEach(p => { %>
+      <tr><td><%= p.product %></td><td><%= p.section %></td><td class="r"><%= num(p.units) %></td><td class="r"><%= short(p.sales) %></td>
+        <td class="num strong"><%= r(p.range.low) %> to <%= r(p.range.high) %></td><td class="r"><%= Math.round(p.range.unitShare * 100) %>%</td><td><%= p.range.bestBand || '—' %></td></tr>
+    <% }) %></tbody></table></div>
+</section>
+<% } %>
+</main>
+<%- include('partials/foot') %>

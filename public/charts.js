@@ -29,7 +29,8 @@
     },
   });
 
-  new Chart(document.getElementById("trendChart"), {
+  const trendEl = document.getElementById("trendChart");
+  if (trendEl) new Chart(trendEl, {
     type: "line",
     data: {
       labels: data.trend.map((t) => t.snap),
@@ -46,9 +47,17 @@
   });
 
   const colors = [c("--ok"), "#9fd18f", c("--secondary"), c("--over"), c("--bad")];
-  new Chart(document.getElementById("ageChart"), {
+  const ageEl = document.getElementById("ageChart");
+  if (ageEl) new Chart(ageEl, {
     type: "doughnut",
     data: { labels: data.ages.map((a) => a.bucket), datasets: [{ data: data.ages.map((a) => a.cost), backgroundColor: colors, borderColor: c("--card"), borderWidth: 2 }] },
+    options: { maintainAspectRatio: false, cutout: "62%", plugins: { legend: { position: "right" }, tooltip: { callbacks: { label: (x) => `${x.label}: ${inr(x.parsed)}` } } } },
+  });
+
+  const saEl = document.getElementById("saleAgeChart");
+  if (saEl) new Chart(saEl, {
+    type: "doughnut",
+    data: { labels: data.salesAge.map((a) => a.bucket), datasets: [{ data: data.salesAge.map((a) => a.sales), backgroundColor: [c("--ok"), "#9fd18f", c("--secondary"), c("--bad")], borderColor: c("--card"), borderWidth: 2 }] },
     options: { maintainAspectRatio: false, cutout: "62%", plugins: { legend: { position: "right" }, tooltip: { callbacks: { label: (x) => `${x.label}: ${inr(x.parsed)}` } } } },
   });
 })();

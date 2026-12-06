@@ -7,6 +7,8 @@ import { all, db, one, run, resetDb } from "./db.ts";
 import { saveSales, saveStock } from "./importer.ts";
 import type { SalesRow, StockRow } from "./quanto.ts";
 import { dataDate } from "./reports.ts";
+import { assign, rampWeights } from "./calendar.ts";
+import type { Region } from "./calendar.ts";
 
 function rng(seed: number) {
   return () => {
@@ -32,17 +34,30 @@ const SECTIONS: Record<string, SecCfg> = {
 };
 const SIZES = ["S", "M", "L", "XL", "XXL", "30", "32", "34", "36", "38", "40", "Free"];
 const BUY_MONTH = [1.2, 1.0, 1.0, 1.1, 1.0, 0.9, 1.0, 1.1, 2.0, 1.4, 0.5, 0.7];      // purchasing intensity by month
-const DEMAND_MONTH = [1.3, 0.9, 1.0, 0.9, 1.0, 0.8, 0.9, 1.0, 1.2, 2.0, 0.9, 0.8];   // shop traffic by month
+/** Sample shops get busy around the festivals of their region (made-up lifts, so the season engine has something to find). */
+const SAMPLE_LIFT: Record<string, number> = { DIWALI: 4, DASARA: 1.3, PONGAL: 1.7, TNY: 1.25, VISHU: 1.3, ONAM: 3, XMAS: 1.5, EID: 1.3, BAKRID: 1.15, SCHOOL: 1.2, AADI: 0.8, MARGAZHI: 0.85, UGADI: 1.3, GANESH: 1.05 };
+function demandCurve(region: Region, from: string, to: string) {
+  const own = assign(region, from, to), mean = new Map<string, number>();
+  return (d: string) => {
+    const o = own.get(d); if (!o) return 1;
+    const L = SAMPLE_LIFT[o.id] ?? 1; if (o.kind !== "festival") return L;
+    const w = rampWeights(o), key = o.id + o.start;
+    if (!mean.has(key)) { const v = [...w.values()]; mean.set(key, v.reduce((a, b) => a + b, 0) / v.length); }
+    return Math.max(0.3, 1 + ((L - 1) * (w.get(d) ?? 1)) / mean.get(key)!);
+  };
+}
 const SALE_DISC = [0.01, 0.02, 0.08, 0.08, 0.02, 0.03, 0.12, 0.08, 0.04, 0.09, 0.02, 0.02]; // average discount by month
 
 /** Generates ~14 months of purchases and sales for one company and loads them like imported files. */
-function seedSample(orgId: number, seed: number, scale: number) {
+function seedSample(orgId: number, seed: number, scale: number, withStock = true, region: Region = "TN") {
   const rand = rng(seed);
   const pick = <T,>(a: T[]) => a[Math.floor(rand() * a.length)];
   const between = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
   const poisson = (lam: number) => { if (lam <= 0) return 0; const L = Math.exp(-lam); let k = 0, p = 1; do { k++; p *= rand(); } while (p > L && k < 60); return k - 1; };
   const now = Date.parse(iso(Date.now()));
   const start = now - 430 * DAY;
+  const stockStart = start - 150 * DAY;                     // shops don't open empty: stock bought before the first sale is already on the shelf
+  const dem = demandCurve(region, iso(start - 60 * DAY), iso(now + 5 * DAY));
   const q = new Map<string, number>();                               // supplier quality: how well their lots sell
   const quality = (s: string) => { if (!q.has(s)) q.set(s, 0.45 + rand() * 0.95); return q.get(s)!; };
   const secNames = Object.keys(SECTIONS), secW = secNames.map((s) => SECTIONS[s].weight), secTot = secW.reduce((a, b) => a + b, 0);
@@ -50,7 +65,7 @@ function seedSample(orgId: number, seed: number, scale: number) {
 
   interface Lot { barcode: string; sec: string; product: string; brand: string; supplier: string; size: string | null; mrp: number; cost: number; qty0: number; day: number; sold: Map<number, number> }
   const lots: Lot[] = []; let n = 0;
-  for (let wk = start; wk < now - 3 * DAY; wk += 7 * DAY) {
+  for (let wk = stockStart; wk < now - 3 * DAY; wk += 7 * DAY) {
     const month = new Date(wk).getUTCMonth();
     const count = Math.round(55 * scale * BUY_MONTH[month] * (0.8 + rand() * 0.4));
     for (let i = 0; i < count; i++) {
@@ -70,9 +85,10 @@ function seedSample(orgId: number, seed: number, scale: number) {
     let left = l.qty0;
     for (let d = l.day + DAY, age = 1; d <= now && left > 0; d += DAY, age++) {
       const m = new Date(d).getUTCMonth();
-      const lam = l.qty0 * q0 * (0.024 * Math.exp(-age / 45) + 0.0016) * DEMAND_MONTH[m];
+      const lam = l.qty0 * q0 * (0.024 * Math.exp(-age / 45) + 0.0016) * dem(iso(d)) * 0.8;
       const k = Math.min(left, poisson(lam)); if (k <= 0) continue;
       left -= k; l.sold.set(d, k);
+      if (d < start) continue;                                 // earlier sales happened before our records begin
       const disc = Math.max(0, SALE_DISC[m] + (age > 180 ? 0.04 : 0) + (rand() - 0.5) * 0.04);
       const value = Math.round(k * l.mrp * (1 - disc) * 100) / 100;
       sales.push({ barcode: l.barcode, day: iso(d), bill: `B${orgId}-${++bill}`, qty: k, value, taxable: Math.round((value / 1.05) * 100) / 100, mrp: l.mrp, cost: l.cost,
@@ -81,6 +97,7 @@ function seedSample(orgId: number, seed: number, scale: number) {
   }
   saveSales(orgId, 0, sales);
 
+  if (!withStock) return;                                            // sales-only company: the monthly model
   // month-end stock files, oldest first, then today's
   const snaps: number[] = [];
   for (let d = new Date(now); snaps.length < 11; ) { d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0)); if (d.getTime() > start + 60 * DAY) snaps.unshift(d.getTime()); else break; }
@@ -128,15 +145,14 @@ export const DEMO_USERS = [
 
 export function seedIfEmpty() {
   if (one("SELECT id FROM orgs LIMIT 1")) return false;
-  run("INSERT INTO orgs(id,name,city) VALUES(1,'Sharma Textiles','Surat')");
-  run("INSERT INTO orgs(id,name,city) VALUES(2,'Rangoli Fabrics','Jaipur')");
+  run("INSERT INTO orgs(id,name,city,region) VALUES(1,'Sharma Textiles','Coimbatore','TN')");
+  run("INSERT INTO orgs(id,name,city,region) VALUES(2,'Rangoli Fabrics','Kochi','KL')");
   for (const u of DEMO_USERS) {
     run("INSERT INTO users(org_id,email,name,role,pw_hash,created_at) VALUES(?,?,?,?,?,?)", u.org, u.email, u.name, u.role, bcrypt.hashSync(u.pw, 10), Date.now());
   }
-  seedSample(1, 101, 1);
-  seedSample(2, 202, 0.4);
+  seedSample(1, 101, 1, true, "TN");
+  seedSample(2, 202, 0.4, false, "KL");
   seedClearanceActions(1);
-  seedClearanceActions(2);
   return true;
 }
 

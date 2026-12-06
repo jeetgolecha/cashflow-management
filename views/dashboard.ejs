@@ -5,17 +5,25 @@
     <div class="hero-head">
       <span class="eyebrow">Cash flow overview</span>
       <h1><%= org.name %></h1>
-      <% if (has) { %><p>Stock as of <%= m.asOf %> · sales through <%= m.through %></p><% } else { %><p>No data yet. Import your Quanto files to see where your cash is.</p><% } %>
+      <% if (has) { %><p><%= m.hasStock ? 'Stock as of ' + m.asOf + ' · ' : '' %>sales through <%= m.through %></p><% } else { %><p>No data yet. Import your Quanto files to see where your cash is.</p><% } %>
       <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
     </div>
     <%- include('partials/orgnav') %>
-    <% if (has) { %>
+    <% if (has && m.hasStock) { %>
     <div class="kpis">
       <div class="kpi"><span>Stock at cost</span><b><%= short(k.stock) %></b><small><%= num(k.lots) %> lots · <%= num(k.units) %> units</small></div>
       <div class="kpi bad"><span>Stuck stock (old and not selling)</span><b><%= short(k.stuck) %></b><small><%= k.stock ? Math.round(k.stuck / k.stock * 100) : 0 %>% of stock · see Clearance</small></div>
       <div class="kpi"><span>Days of stock cover</span><b><%= k.cover == null ? '—' : Math.round(k.cover) %></b><small>stock ÷ cost of sales, last 90 days</small></div>
       <div class="kpi"><span>Gross margin, last 12 months</span><b><%= pct(k.gm12, 1) %></b><small>on net sales, after discounts</small></div>
       <div class="kpi"><span>Stock older than 180 days</span><b><%= short(k.aged) %></b><small><%= k.stock ? Math.round(k.aged / k.stock * 100) : 0 %>% of stock</small></div>
+    </div>
+    <% } else if (has) { %>
+    <div class="kpis">
+      <div class="kpi"><span>Net sales, <%= m.lastFull ? m.lastFull.month : 'last month' %></span><b><%= m.lastFull ? short(m.lastFull.net) : '—' %></b><small>last full month</small></div>
+      <div class="kpi"><span>Gross margin, last 12 months</span><b><%= pct(k.gm12, 1) %></b><small>on net sales, after discounts</small></div>
+      <div class="kpi"><span>Average discount</span><b><%= pct(m.sales90.discount, 1) %></b><small>off MRP, last 90 days</small></div>
+      <div class="kpi"><span>Sales from lots under 2 months old</span><b><%= pct(m.sales90.fresh) %></b><small>higher is healthier</small></div>
+      <div class="kpi bad"><span>Sales from lots over 6 months old</span><b><%= pct(m.sales90.aged) %></b><small>old stock still selling · see Clearance</small></div>
     </div>
     <% } %>
   </div>
@@ -29,30 +37,38 @@
 <%
   const daysOld = Math.floor((Date.parse(today) - Date.parse(m.asOf)) / 864e5);
 %>
-<% if (!m.span.stockDate) { %><p class="alert warn">No stock report imported yet. Stock and clearance numbers need one. <a href="<%= base %>/imports">Import data</a></p>
-<% } else if (daysOld > 40) { %><p class="alert warn">Your latest stock report is from <%= m.asOf %> (<%= daysOld %> days ago). Upload this month's files to refresh these reports. <a href="<%= base %>/imports">Import data</a></p><% } %>
+<% if (m.hasStock && daysOld > 40) { %><p class="alert warn">Your latest stock report is from <%= m.asOf %> (<%= daysOld %> days ago). Upload this month's files to refresh these reports. <a href="<%= base %>/imports">Import data</a></p><% } %>
 
 <section class="grid2">
   <div class="card"><span class="eyebrow dark">Sales</span><h2>Net sales and margin by month</h2>
     <div class="chart"><canvas id="monthChart" aria-label="Net sales by month"></canvas></div>
     <p class="muted small">Partial months (first and last in your data) are shown lighter.</p></div>
+  <% if (m.hasStock) { %>
   <div class="card"><span class="eyebrow dark">Stock</span><h2>Stock at cost over time</h2>
     <div class="chart"><canvas id="trendChart" aria-label="Stock over time"></canvas></div>
     <p class="muted small">One point per stock report you have imported.</p></div>
+  <% } else { %>
+  <div class="card"><span class="eyebrow dark">What sells</span><h2>How old were the lots that sold?</h2>
+    <div class="chart"><canvas id="saleAgeChart" aria-label="Sales by lot age"></canvas></div>
+    <p class="muted small">Last 90 days. Sales from lots under 2 months old are the healthy pattern.</p></div>
+  <% } %>
 </section>
 
 <section class="grid2">
+  <% if (m.hasStock) { %>
   <div class="card"><span class="eyebrow dark">Age</span><h2>How old is the stock?</h2>
     <div class="chart"><canvas id="ageChart" aria-label="Stock by age"></canvas></div></div>
+  <% } %>
   <div class="card callout" style="flex-direction:column;align-items:stretch;justify-content:center">
     <span class="eyebrow dark">Next steps</span>
     <div><h2>What to do with this</h2>
-      <p><a href="<%= base %>/buy-plan"><b>Buy plan</b></a>: how much to buy next cycle, by section, price band and supplier.</p>
-      <p><a href="<%= base %>/suppliers"><b>Suppliers</b></a>: who sells through and who leaves you holding stock.</p>
-      <p><a href="<%= base %>/clearance"><b>Clearance</b></a>: <%= short(k.stuck) %> of stuck stock and a markdown plan that never goes below cost.</p></div>
+      <p><a href="<%= base %>/po-tips"><b>Purchase tips</b></a>: for each brand, what to buy, the price range, and how much per order.</p>
+      <p><a href="<%= base %>/clearance"><b>Clearance</b></a>: <%= m.hasStock ? short(k.stuck) + ' of stuck stock and a markdown plan that never goes below cost.' : 'which brands hold old stock, and how deep a markdown can go before it sells below cost.' %></p>
+      <% if (!m.hasStock) { %><p class="muted small">Add a stock report from time to time to unlock lot-by-lot clearance, the buy plan and supplier scorecards.</p><% } %></div>
   </div>
 </section>
 
+<% if (m.hasStock) { %>
 <section class="card">
   <span class="eyebrow dark">By section</span><h2>Where the stock sits</h2>
   <div class="scroll"><table>
@@ -64,8 +80,9 @@
         <td class="r"><%= s.cover == null ? '—' : Math.round(s.cover) %></td><td class="r"><%= pct(s.gm, 1) %></td></tr>
     <% }) %></tbody></table></div>
 </section>
+<% } %>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script type="application/json" id="chart-data"><%- JSON.stringify({ months: m.months, trend: m.trend, ages: m.ages }).replace(/</g, '\\u003c') %></script>
+<script type="application/json" id="chart-data"><%- JSON.stringify({ months: m.months, trend: m.trend, ages: m.ages, salesAge: m.salesAge }).replace(/</g, '\\u003c') %></script>
 <script src="/static/charts.js"></script>
 <% } %>
 </main>

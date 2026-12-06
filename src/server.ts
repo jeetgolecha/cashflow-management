@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import { all, one, run } from "./db.ts";
 import { DEMO_USERS, seedIfEmpty } from "./seed.ts";
 import { orgSummary } from "./reports.ts";
+import { isRegion, REGIONS } from "./calendar.ts";
 import { mountOrgPages } from "./pages.ts";
 import type { Org } from "./pages.ts";
 
@@ -40,6 +41,7 @@ const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 app.locals.money = (n: number) => "₹" + inr.format(Math.round(n));
 app.locals.short = (n: number) => { const a = Math.abs(n), s = n < 0 ? "-" : ""; return a >= 1e7 ? `${s}₹${(a / 1e7).toFixed(2)} Cr` : a >= 1e5 ? `${s}₹${(a / 1e5).toFixed(1)} L` : s + "₹" + inr.format(Math.round(a)); };
 app.locals.pct = (n: number | null | undefined, d = 0) => (n == null ? "—" : (n * 100).toFixed(d) + "%");
+app.locals.regions = REGIONS;
 app.locals.num = (n: number, d = 0) => n.toLocaleString("en-IN", { maximumFractionDigits: d });
 
 function cookies(req: Request): Record<string, string> {
@@ -112,8 +114,14 @@ app.get("/admin", requireLogin, requireAdmin, (req, res) => {
 app.post("/admin/orgs", requireLogin, requireAdmin, (req, res) => {
   const name = String(req.body.name ?? "").trim();
   if (!name) return void res.redirect("/admin?err=" + encodeURIComponent("Company name is required."));
-  run("INSERT INTO orgs(name,city) VALUES(?,?)", name, String(req.body.city ?? "").trim() || null);
+  const region = isRegion(req.body.region) ? req.body.region : "TN";
+  run("INSERT INTO orgs(name,city,region) VALUES(?,?,?)", name, String(req.body.city ?? "").trim() || null, region);
   res.redirect("/admin?msg=" + encodeURIComponent(`Company "${name}" created.`));
+});
+app.post("/admin/orgs/:id/region", requireLogin, requireAdmin, (req, res) => {
+  if (!isRegion(req.body.region) || !one("SELECT id FROM orgs WHERE id=?", Number(req.params.id))) return void res.redirect("/admin?err=" + encodeURIComponent("Pick a valid region."));
+  run("UPDATE orgs SET region=? WHERE id=?", req.body.region, Number(req.params.id));
+  res.redirect("/admin?msg=" + encodeURIComponent("Region updated. Season forecasts now use that region's calendar."));
 });
 app.post("/admin/users", requireLogin, requireAdmin, (req, res) => {
   const { email, name, password, role, org_id } = req.body as Record<string, string>;

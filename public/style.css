@@ -173,3 +173,13 @@ td.num { white-space: nowrap; }
 @media (max-width: 520px) { .kpis.four { grid-template-columns: 1fr; } }
 .grid2 > *, .grid3 > * { min-width: 0; }
 input[type=file] { max-width: 100%; }
+
+/* purchase tips: one compact card per brand */
+.brand-row { padding: 18px 0; border-bottom: 1px solid var(--line); } .brand-row:last-of-type { border-bottom: 0; }
+.brand-head { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.brand-name { font: 800 18px var(--head); color: var(--ink); }
+.brand-buy { display: flex; flex-direction: column; text-align: right; } .brand-buy b { font: 800 20px var(--head); color: var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 10px 0 6px; font-size: 13px; }
+.chips span { background: var(--cream); border: 1px solid var(--line); border-radius: 40px; padding: 3px 12px; } .chips b { color: var(--ink); }
+.tiptext { margin: 4px 0 0; max-width: 900px; }
+@media (max-width: 640px) { .brand-buy { text-align: left; } }

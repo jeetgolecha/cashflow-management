@@ -15,6 +15,14 @@ const DAY = 864e5;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.floor((Date.parse(b) - Date.parse(a)) / DAY);
 
+export interface ImportOpts {
+  /** Web uploads: one calendar month per sales report, and a month already held needs `replace`. */
+  strict?: boolean; replace?: boolean;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthName = (m: string) => `${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+
 export interface Outcome { kind: "sales" | "stock"; read: number; loaded: number; rejected: number; from: string; to: string; message: string; rejects: Reject[] }
 
 /** Last sale date per barcode on or before `day`, used to tell stuck stock from slow stock at a past snapshot. */
@@ -24,9 +32,9 @@ function lastSaleMap(orgId: number, day: string) {
   return m;
 }
 
-export function saveSales(orgId: number, importId: number, rows: SalesRow[]) {
-  const from = rows.reduce((a, r) => (r.day < a ? r.day : a), rows[0].day);
-  const to = rows.reduce((a, r) => (r.day > a ? r.day : a), rows[0].day);
+export function saveSales(orgId: number, importId: number, rows: SalesRow[], range?: { from: string; to: string }) {
+  const from = range?.from ?? rows.reduce((a, r) => (r.day < a ? r.day : a), rows[0].day);
+  const to = range?.to ?? rows.reduce((a, r) => (r.day > a ? r.day : a), rows[0].day);
   db.exec("BEGIN");
   try {
     const replaced = run("DELETE FROM sales_lines WHERE org_id=? AND day>=? AND day<=?", orgId, from, to).changes;
@@ -87,7 +95,7 @@ export function saveStock(orgId: number, importId: number, snap: string, rows: S
 }
 
 /** Reads one file and loads it. Throws a plain-English Error on anything the user needs to fix. */
-export async function loadFile(orgId: number, importId: number, path: string, originalName: string, snapDate?: string | null): Promise<Outcome> {
+export async function loadFile(orgId: number, importId: number, path: string, originalName: string, snapDate?: string | null, opts: ImportOpts = {}): Promise<Outcome> {
   const sheet = await openQuanto(path);
   run("UPDATE imports SET kind=?, status='running' WHERE id=?", sheet.kind, importId);
   const rejects: Reject[] = []; let read = 0, bad = 0;
@@ -104,7 +112,16 @@ export async function loadFile(orgId: number, importId: number, path: string, or
     }
     if (!rows.length) throw new Error("No usable sales rows were found in this file.");
     await new Promise((r) => setImmediate(r));
-    const s = saveSales(orgId, importId, rows);
+    let range: { from: string; to: string } | undefined;
+    if (opts.strict) {
+      const months = [...new Set(rows.map((r) => r.day.slice(0, 7)))].sort();
+      if (months.length > 1) throw new Error(`This file covers ${months.length} months (${months.map(monthName).join(", ")}). Upload one month at a time: one sales report per month.`);
+      const m = months[0], last = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
+      const held = one<{ n: number; d: number | null }>("SELECT COUNT(*) n, MAX(i.finished_at) d FROM sales_lines s LEFT JOIN imports i ON i.id=s.import_id WHERE s.org_id=? AND s.day>=? AND s.day<=?", orgId, m + "-01", last);
+      if (held && held.n > 0 && !opts.replace) throw new Error(`Sales for ${monthName(m)} are already uploaded. Only one sales report per month is kept. If this is a corrected version, tick "Replace" and upload it again.`);
+      range = { from: m + "-01", to: last };
+    }
+    const s = saveSales(orgId, importId, rows, range);
     return { kind: "sales", read, loaded: rows.length, rejected: bad, from: s.from, to: s.to, rejects,
       message: `${rows.length.toLocaleString("en-IN")} sales lines for ${s.from} to ${s.to}.${s.replaced ? ` Replaced ${s.replaced.toLocaleString("en-IN")} lines already held for those dates.` : ""}` };
   }
@@ -131,12 +148,12 @@ export interface Upload { path: string; name: string }
 let chain: Promise<void> = Promise.resolve();
 
 /** Queues the files; returns import ids immediately. Files are processed one at a time, in the order given. */
-export function startImport(orgId: number, by: string, files: Upload[], snapDate?: string | null): number[] {
+export function startImport(orgId: number, by: string, files: Upload[], snapDate?: string | null, opts: ImportOpts = {}): number[] {
   const ids = files.map((f) => Number(run("INSERT INTO imports(org_id,filename,status,uploaded_by,created_at) VALUES(?,?,?,?,?)", orgId, f.name.slice(0, 200), "queued", by, Date.now()).lastInsertRowid));
   files.forEach((f, i) => {
     chain = chain.then(async () => {
       try {
-        const o = await loadFile(orgId, ids[i], f.path, f.name, snapDate);
+        const o = await loadFile(orgId, ids[i], f.path, f.name, snapDate, opts);
         run("UPDATE imports SET status='done', rows_read=?, rows_loaded=?, rows_rejected=?, period_from=?, period_to=?, message=?, rejects=?, finished_at=? WHERE id=?",
           o.read, o.loaded, o.rejected, o.from, o.to, o.message, JSON.stringify(o.rejects), Date.now(), ids[i]);
       } catch (e) {
