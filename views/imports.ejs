@@ -15,13 +15,54 @@
 <% if (msg) { %><p class="alert ok" role="status"><%= msg %></p><% } %>
 <% if (err) { %><p class="alert err" role="alert"><%= err %></p><% } %>
 
-<section class="grid2">
+<section class="card">
+  <span class="eyebrow dark">Your months</span><h2>What you have uploaded</h2>
+  <% const c = cov2, fmtD = (ms) => ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; %>
+  <% if (!c.hasAny) { %><p>You haven't uploaded any months yet. Start with the most recent complete month, then add older months if you have them: the more history, the better your seasons and brand tips.</p>
+  <% } else { %><p><b><%= c.have %> month<%= c.have === 1 ? '' : 's' %></b> of sales, from <b><%= monthName(c.first) %></b>.
+    <% if (c.missing.length) { %><span class="strong" style="color:#b02a00">Missing: <%= c.missing.map(monthName).join(', ') %>.</span> Upload <%= c.missing.length === 1 ? 'it' : 'them' %> to close the gap<%= c.missing.length === 1 ? '' : 's' %>.<% } else { %>No gaps since you started.<% } %>
+    <% if (c.partial.length) { %> Partly covered: <%= c.partial.map(monthName).join(', ') %> (see below).<% } %></p>
+  <p class="muted small">Have older reports from before you joined? Add them below: each extra month improves your festival forecasts and brand tips.</p><% } %>
+
+  <% c.years.forEach(y => { %>
+    <h3 class="yearlabel"><%= y.year %></h3>
+    <div class="months">
+    <% y.tiles.forEach(t => { %>
+      <% if (t.status === 'future') { %><div class="tile s-future" aria-hidden="true"><b><%= t.label %></b><span class="meta">–</span></div>
+      <% } else { %>
+      <div class="tile s-<%= t.status %><%= month === t.month ? ' chosen' : '' %>">
+        <b><%= t.label %></b>
+        <% if (t.status === 'uploaded') { %><span class="st">✓ Uploaded</span><span class="meta"><%= num(t.lines) %> lines · <%= short(t.net) %></span>
+          <span class="meta" title="<%= t.source %>"><%= t.uploadedOn ? 'on ' + fmtD(t.uploadedOn) : t.source === 'sample data' ? 'sample data' : '' %></span>
+          <a class="act" href="<%= base %>/imports?month=<%= t.month %>&replace=1#upload">Replace</a>
+        <% } else if (t.status === 'partial') { %><span class="st">Partial</span><span class="meta"><%= t.from.slice(8) + '/' + t.from.slice(5, 7) %> to <%= t.to.slice(8) + '/' + t.to.slice(5, 7) %></span><span class="meta"><%= num(t.lines) %> lines</span>
+          <a class="act" href="<%= base %>/imports?month=<%= t.month %>&replace=1#upload">Replace with full month</a>
+        <% } else if (t.status === 'missing') { %><span class="st">Missing</span><span class="meta">no sales uploaded</span>
+          <a class="act" href="<%= base %>/imports?month=<%= t.month %>#upload">Upload →</a>
+        <% } else if (t.status === 'current') { %><span class="st">In progress</span><span class="meta"><%= t.lines ? 'data to ' + t.to.slice(8) + '/' + t.to.slice(5, 7) : 'due at month end' %></span>
+        <% } else { %><span class="st">Not uploaded</span>
+          <a class="act" href="<%= base %>/imports?month=<%= t.month %>#upload">Add →</a><% } %>
+      </div>
+      <% } %>
+    <% }) %>
+    </div>
+  <% }) %>
+  <p class="muted small legend"><span class="dot s-uploaded"></span> uploaded <span class="dot s-partial"></span> partly covered <span class="dot s-missing"></span> missing (after your first month) <span class="dot s-earlier"></span> older months you can still add</p>
+
+  <h3>What more history unlocks</h3>
+  <ul class="unlocks"><% c.unlocks.forEach(u => { %><li class="<%= u.done ? 'done' : '' %>"><span><%= u.done ? '✓' : '○' %></span> <b><%= u.what %></b> <span class="muted small">· <%= u.detail %></span></li><% }) %></ul>
+</section>
+
+<section class="grid2" id="upload">
   <div class="card">
-    <span class="eyebrow dark">Upload</span><h2>Add files</h2>
+    <span class="eyebrow dark">Upload</span><h2><%= month ? 'Add ' + monthName(month) : 'Add files' %></h2>
     <form method="post" action="<%= base %>/imports" enctype="multipart/form-data" class="dropzone">
       <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <p style="margin-top:0"><input type="file" name="files" accept=".xlsx" multiple required></p>
-      <label class="small" style="display:block;margin-bottom:10px"><input type="checkbox" name="replace" value="1"> <b>Replace</b> a month I already uploaded (use this for a corrected report)</label>
+      <% if (month) { %><input type="hidden" name="expect_month" value="<%= month %>">
+        <p class="alert ok small" style="margin-top:0">Uploading the sales report for <b><%= monthName(month) %></b>. A file for any other month will be turned away. <a href="<%= base %>/imports#upload">Choose a different month</a></p><% } %>
+      <p style="margin-top:0"><input type="file" name="files" accept=".xlsx" <%= month ? '' : 'multiple' %> required></p>
+      <% if (!month) { %><p class="muted small" style="margin-top:-6px">Adding several older months? Select all their files at once: each is read as its own month.</p><% } %>
+      <label class="small" style="display:block;margin-bottom:10px"><input type="checkbox" name="replace" value="1" <%= replaceTicked ? 'checked' : '' %>> <b>Replace</b> a month I already uploaded (use this for a corrected report)</label>
       <details class="more" style="margin:0 0 14px"><summary>Uploading a stock report too?</summary>
         <label class="small" style="display:block;margin-top:8px"><b>Stock date</b> (only if the stock file's name has no date)<br><input type="date" name="stock_date"></label></details>
       <button class="primary">Upload and import</button>
@@ -35,13 +76,13 @@
       <li>Upload it here. One file per month, no overlap with other months. Reading it takes a minute or two.</li>
       <li><b>Optional:</b> a <b>stock report</b> (name it with the date, like <code>SHOP-30.11.2026.xlsx</code>) unlocks the lot-by-lot clearance list, the buy plan and supplier scorecards. Without it you still get purchase tips and clearance steps by brand.</li>
     </ol>
-    <p class="muted small"><b>Held now:</b> sales <%= cov.a ? cov.a + ' to ' + cov.b : 'none yet' %> · stock reports <%= snaps.length ? snaps.join(', ') : 'none yet' %><%= snaps.length >= 6 ? ' (latest six)' : '' %>.</p>
+    <p class="muted small"><b>Stock reports held:</b> <%= cov2.stock.length ? cov2.stock.slice(0, 6).map(s => s.snap).join(', ') + (cov2.stock.length > 6 ? ' and ' + (cov2.stock.length - 6) + ' more' : '') : 'none yet (optional)' %>.</p>
   </div>
 </section>
 
 <section class="card">
   <span class="eyebrow dark">History</span><h2>Imports</h2>
-  <% if (!list.length) { %><p class="muted">Nothing imported yet.</p><% } else { %>
+  <% if (!list.length) { %><p class="muted">No files have been uploaded on this page yet.<%= cov2.hasAny ? " The months above came from data loaded in bulk." : "" %></p><% } else { %>
   <div class="scroll"><table>
     <thead><tr><th>File</th><th>Type</th><th>Status</th><th class="r">Rows read</th><th class="r">Loaded</th><th class="r">Skipped</th><th>Result</th></tr></thead>
     <tbody><% list.forEach(i => { %>

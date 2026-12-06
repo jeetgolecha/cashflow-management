@@ -4,6 +4,7 @@ _Generated from `git log` by `npm run docs:gen` on every commit (the newest comm
 
 | Commit | Date | Change |
 |---|---|---|
+| `fd6fc6b` | 2026-12-06 | Buy plan downloads as a two-sheet Excel workbook; fix CSV encoding |
 | `3143749` | 2026-12-06 | Add agent steering docs and automatic documentation upkeep |
 | `b96dfa8` | 2026-12-06 | Add DB-Schema.md: database design |
 | `536fca8` | 2026-12-06 | Add Architecture.md and Plan.md |

@@ -17,7 +17,9 @@ drift in small ways (section 5), so columns are matched **by header name**, neve
 
 Web uploads enforce the monthly model: a sales file must fall inside **one calendar month**; a month that is already held is
 refused unless **Replace** is ticked (and a replace swaps the whole month); at most 80 MB per file, 40 files per upload,
-600,000 rows per file. The command-line importer (`src/importcli.ts`) is deliberately **not** strict so history can be loaded in
+600,000 rows per file. **Month calendar and backfill.** The Import page shows every month as a tile (`src/coverage.ts`): *uploaded*, *partial* (starts late or stops early, e.g. a first month that begins mid-month), *missing* (a gap after the first month held), *earlier* (before the first month: older history that can still be added), *in progress* (the current month) or *future*. A tile's **Upload / Add / Replace** link opens the upload box **targeted at that month** (`?month=YYYY-MM`, sent as `expect_month`): a file for any other month is refused with a message naming both months. Several older months can be uploaded in one go (select all the files); each is read as its own month. The page also lists what more history unlocks (tips at about 2 months, season learning at about 5, every festival seen once at 12, year on year at about 18, each festival twice at 24).
+
+The command-line importer (`src/importcli.ts`) is deliberately **not** strict so history can be loaded in
 bulk, including files that straddle two months.
 
 ## 2. Telling the two reports apart

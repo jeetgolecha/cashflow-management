@@ -18,6 +18,8 @@ const daysBetween = (a: string, b: string) => Math.floor((Date.parse(b) - Date.p
 export interface ImportOpts {
   /** Web uploads: one calendar month per sales report, and a month already held needs `replace`. */
   strict?: boolean; replace?: boolean;
+  /** YYYY-MM: the month the user chose to fill from the calendar; a file for any other month is refused. */
+  expectMonth?: string;
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -117,6 +119,7 @@ export async function loadFile(orgId: number, importId: number, path: string, or
       const months = [...new Set(rows.map((r) => r.day.slice(0, 7)))].sort();
       if (months.length > 1) throw new Error(`This file covers ${months.length} months (${months.map(monthName).join(", ")}). Upload one month at a time: one sales report per month.`);
       const m = months[0], last = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
+      if (opts.expectMonth && m !== opts.expectMonth) throw new Error(`You chose ${monthName(opts.expectMonth)}, but this file is for ${monthName(m)}. Pick the report for ${monthName(opts.expectMonth)}, or clear the month choice to upload it as ${monthName(m)}.`);
       const held = one<{ n: number; d: number | null }>("SELECT COUNT(*) n, MAX(i.finished_at) d FROM sales_lines s LEFT JOIN imports i ON i.id=s.import_id WHERE s.org_id=? AND s.day>=? AND s.day<=?", orgId, m + "-01", last);
       if (held && held.n > 0 && !opts.replace) throw new Error(`Sales for ${monthName(m)} are already uploaded. Only one sales report per month is kept. If this is a corrected version, tick "Replace" and upload it again.`);
       range = { from: m + "-01", to: last };

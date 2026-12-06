@@ -28,7 +28,7 @@ separate `PORT` and `DB_PATH` for your own test servers.
 
 1. Sign in as an admin, **Admin → Companies → Add company**: name, city, and the **region** (Tamil Nadu, Kerala, Karnataka, or Andhra/Telangana). The region selects the festival calendar; it can be changed later on the same page.
 2. **Admin → Users → Add a user**: role *Customer user*, pick the company, give a temporary password (8+ characters) and ask them to keep it private. (There is no password reset or forced change yet: Plan.md P0.)
-3. The client signs in and uses **Import data** to upload each month's **sales report**. To load their past months in one go, use the command line (it accepts any date range): 
+3. The client signs in and uses **Import data** to upload each month's **sales report**. The page shows every month as a tile (uploaded, missing, or an older month still open); ask a new client for **as many older months as they have** and add them through the tiles (or select all the files at once). More history means better season learning and brand tips. To load their past months in one go, use the command line (it accepts any date range): 
    `DB_PATH=data.db node src/importcli.ts "Company name" sales-*.xlsx [stock-*.xlsx]`
 4. Check **Import data**: every file should say *done*; open "rows skipped" to see any rejected rows. Then look at **Overview**, **Purchase tips** and **Season**.
 5. Tell the client the monthly routine: at month end, export that month's sales to Excel, upload it, one file per month. A stock report now and then unlocks lot-level clearance.

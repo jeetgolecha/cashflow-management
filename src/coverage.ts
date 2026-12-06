@@ -1,0 +1,73 @@
+/**
+ * Which months of sales a company has uploaded, which are missing, and which earlier months it could still add.
+ * Drives the month calendar on the Import page, so a client can see at a glance where their history stands and
+ * backfill older months when they onboard (more history means better seasons and brand tips).
+ */
+import { all } from "./db.ts";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const monthLabel = (m: string) => `${LONG[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+const lastDay = (m: string) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+const dayNo = (d: string) => +d.slice(8, 10);
+
+/**
+ * uploaded  data for (nearly) the whole month
+ * partial   some data, but it starts late or stops early (a first month that begins mid-month, or a report cut short)
+ * missing   no data, and the month is after the first month we hold: a gap to fill
+ * earlier   no data, before the first month we hold: older history that can still be added
+ * current   the month in progress: due at month end
+ * future    not yet
+ */
+export type MonthStatus = "uploaded" | "partial" | "missing" | "earlier" | "current" | "future";
+
+export interface Tile {
+  month: string; label: string; status: MonthStatus; lines: number; net: number;
+  from: string | null; to: string | null; source: string | null; uploadedOn: number | null;
+}
+
+export function monthCoverage(orgId: number, today: string) {
+  const rows = all<{ m: string; n: number; net: number; d1: string; d2: string; imp: number }>(
+    `SELECT strftime('%Y-%m', day) m, COUNT(*) n, SUM(taxable) net, MIN(day) d1, MAX(day) d2, MAX(import_id) imp FROM sales_lines WHERE org_id=? GROUP BY m`, orgId);
+  const byMonth = new Map(rows.map((r) => [r.m, r]));
+  const imports = new Map(all<{ id: number; filename: string; finished_at: number | null; uploaded_by: string }>("SELECT id, filename, finished_at, uploaded_by FROM imports WHERE org_id=?", orgId).map((i) => [i.id, i]));
+  const thisMonth = today.slice(0, 7);
+  const first = rows.length ? rows.map((r) => r.m).sort()[0] : null;
+  const firstYear = first ? +first.slice(0, 4) : +today.slice(0, 4);
+  const startYear = Math.min(firstYear, +today.slice(0, 4) - 1);       // always show this year and last year; more if the history goes further back
+
+  const years: { year: number; tiles: Tile[] }[] = [];
+  for (let y = startYear; y <= +today.slice(0, 4); y++) {
+    const tiles: Tile[] = [];
+    for (let i = 0; i < 12; i++) {
+      const m = `${y}-${String(i + 1).padStart(2, "0")}`, r = byMonth.get(m), imp = r ? imports.get(r.imp) : undefined;
+      let status: MonthStatus;
+      if (m > thisMonth) status = "future";
+      else if (r) {
+        const full = dayNo(r.d1) <= 3 && dayNo(r.d2) >= lastDay(m) - 3;
+        status = m === thisMonth ? "current" : full ? "uploaded" : "partial";
+      } else if (m === thisMonth) status = "current";
+      else status = first && m > first ? "missing" : "earlier";
+      tiles.push({ month: m, label: MONTHS[i], status, lines: r?.n ?? 0, net: r?.net ?? 0, from: r?.d1 ?? null, to: r?.d2 ?? null,
+        source: r ? (r.imp === 0 ? "sample data" : imp?.filename ?? "an earlier import") : null, uploadedOn: imp?.finished_at ?? null });
+    }
+    years.push({ year: y, tiles });
+  }
+  const all_ = years.flatMap((y) => y.tiles);
+  const have = all_.filter((t) => t.status === "uploaded" || t.status === "partial").length;
+  const missing = all_.filter((t) => t.status === "missing").map((t) => t.month);
+  const partial = all_.filter((t) => t.status === "partial").map((t) => t.month);
+
+  const span = rows.length ? Math.round((Date.parse(rows.map((r) => r.d2).sort().at(-1)!) - Date.parse(rows.map((r) => r.d1).sort()[0])) / 864e5) : 0;
+  const unlocks = [
+    { days: 60, what: "Purchase tips by brand", detail: "needs about 2 months of sales" },
+    { days: 150, what: "Season learning starts", detail: "needs about 5 months" },
+    { days: 180, what: "Brand verdicts you can lean on", detail: "tips are rough before about 6 months" },
+    { days: 365, what: "Every festival seen once", detail: "a full year, so Diwali, Pongal, Aadi and the rest are all measured" },
+    { days: 548, what: "Year-on-year trends", detail: "needs about 18 months to compare like with like" },
+    { days: 730, what: "Each festival seen twice", detail: "the forecast gets noticeably more reliable" },
+  ].map((u) => ({ ...u, done: span >= u.days }));
+
+  return { years, have, missing, partial, first, span, unlocks, thisMonth, hasAny: rows.length > 0,
+    stock: all<{ snap: string; lots: number; cost: number }>("SELECT snap, lots, cost FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 12", orgId) };
+}

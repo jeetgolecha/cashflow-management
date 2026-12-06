@@ -104,7 +104,7 @@ higher levels: brand, supplier, section, product, price band.
 1. `pages.ts` accepts `.xlsx` only (extension and zip magic bytes), up to 80 MB and 40 files; CSRF is checked after the multipart parse.
 2. `startImport` queues files **one at a time** across the whole process and returns immediately; the Imports page refreshes itself while any import is queued or running.
 3. `quanto.ts` opens the first sheet, finds the header row (tolerates title rows), decides **sales vs stock** from the headers, and yields rows. Header matching is case-insensitive with duplicates allowed (first non-empty column wins). Dates accept `dd-mm-yyyy`, real dates, `yyyy-mm-dd`, and Excel serials. Rows that cannot be read are rejected with a reason, never silently dropped.
-4. **Sales file (web upload, strict):** must cover **one calendar month**; a month already held is rejected unless **Replace** is ticked, and replacing swaps the **whole month**. The CLI is not strict, so history can be bulk loaded and files that straddle months are accepted.
+4. **Sales file (web upload, strict):** must cover **one calendar month** (and, if the user picked a month from the Import page's calendar, **that** month: `expectMonth`); a month already held is rejected unless **Replace** is ticked, and replacing swaps the **whole month**. The CLI is not strict, so history can be bulk loaded and files that straddle months are accepted.
 5. **Stock file:** the date comes from the file name (`...-30.11.2026.xlsx`) or an entered date. The newest stock file becomes the current stock (`lots.qty`; lots absent from it go to 0); older files only add a trend point.
 6. Each file is written in **one synchronous transaction**; a failed file leaves nothing behind.
 
@@ -197,6 +197,7 @@ These blocks are rewritten from the code on every commit by `scripts/docs.ts` (s
 | `scripts/docs.ts` | Keeps the documentation in step with the code. |
 | `src/calendar.ts` | South Indian retail calendar. |
 | `src/clearance.ts` |  |
+| `src/coverage.ts` | Which months of sales a company has uploaded, which are missing, and which earlier months it could still add. |
 | `src/db.ts` |  |
 | `src/importcli.ts` | Import Quanto files from the command line: |
 | `src/importer.ts` | Loads Quanto files into the database. Each file is read fully (asynchronously) and then written in ONE |
