@@ -128,12 +128,12 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
   // ---- imports ----
   const monthOk = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
   const importsPage = (org: Org, res: Response, extra: { msg?: string | null; err?: string | null; month?: string | null; replace?: boolean } = {}) => {
-    const list = all<{ id: number; filename: string; kind: string | null; status: string; rows_read: number; rows_loaded: number; rows_rejected: number; period_from: string | null; period_to: string | null; message: string | null; rejects: string | null; uploaded_by: string; created_at: number }>(
+    const list = all<{ id: number; filename: string; kind: string | null; status: string; rows_read: number; rows_loaded: number; rows_rejected: number; period_from: string | null; period_to: string | null; message: string | null; rejects: string | null; warnings: string | null; uploaded_by: string; created_at: number }>(
       "SELECT * FROM imports WHERE org_id=? ORDER BY id DESC LIMIT 60", org.id);
     const busy = list.some((i) => i.status === "queued" || i.status === "running");
     const cov = one<{ a: string | null; b: string | null }>("SELECT MIN(day) a, MAX(day) b FROM sales_lines WHERE org_id=?", org.id);
     const snaps = all<{ snap: string }>("SELECT snap FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 6", org.id).map((s) => s.snap);
-    res.render("imports", { ...common(org, "imports"), list: list.map((i) => ({ ...i, rejectList: i.rejects ? JSON.parse(i.rejects) as { row: number; reason: string }[] : [] })), busy, cov, snaps, msg: extra.msg ?? null, err: extra.err ?? null, maxMb: MAX_FILE_MB, cov2: monthCoverage(org.id, new Date().toISOString().slice(0, 10)), month: extra.month && monthOk(extra.month) ? extra.month : null, monthName: monthLabel, replaceTicked: !!extra.replace });
+    res.render("imports", { ...common(org, "imports"), list: list.map((i) => ({ ...i, rejectList: i.rejects ? JSON.parse(i.rejects) as { row: number; reason: string }[] : [], warnList: i.warnings ? JSON.parse(i.warnings) as string[] : [] })), busy, cov, snaps, msg: extra.msg ?? null, err: extra.err ?? null, maxMb: MAX_FILE_MB, cov2: monthCoverage(org.id, new Date().toISOString().slice(0, 10)), month: extra.month && monthOk(extra.month) ? extra.month : null, monthName: monthLabel, replaceTicked: !!extra.replace });
   };
   page("/imports", (org, req, res) => importsPage(org, res, { msg: req.query.msg as string | undefined, month: req.query.month as string | undefined, replace: req.query.replace === "1" }));
 

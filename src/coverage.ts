@@ -56,6 +56,10 @@ export function monthCoverage(orgId: number, today: string) {
   const all_ = years.flatMap((y) => y.tiles);
   const have = all_.filter((t) => t.status === "uploaded" || t.status === "partial").length;
   const missing = all_.filter((t) => t.status === "missing").map((t) => t.month);
+  const haveMonths = all_.filter((t) => t.status === "uploaded" || t.status === "partial" || (t.status === "current" && t.lines > 0)).map((t) => t.month);
+  const lastHeld = haveMonths.length ? haveMonths[haveMonths.length - 1] : null;
+  const gaps = missing.filter((m) => lastHeld !== null && m < lastHeld);          // holes inside the history
+  const behind = missing.filter((m) => lastHeld === null || m > lastHeld);        // months after the latest one, simply not uploaded yet
   const partial = all_.filter((t) => t.status === "partial").map((t) => t.month);
 
   const span = rows.length ? Math.round((Date.parse(rows.map((r) => r.d2).sort().at(-1)!) - Date.parse(rows.map((r) => r.d1).sort()[0])) / 864e5) : 0;
@@ -68,6 +72,6 @@ export function monthCoverage(orgId: number, today: string) {
     { days: 730, what: "Each festival seen twice", detail: "the forecast gets noticeably more reliable" },
   ].map((u) => ({ ...u, done: span >= u.days }));
 
-  return { years, have, missing, partial, first, span, unlocks, thisMonth, hasAny: rows.length > 0,
+  return { years, have, missing, gaps, behind, lastHeld, partial, first, span, unlocks, thisMonth, hasAny: rows.length > 0,
     stock: all<{ snap: string; lots: number; cost: number }>("SELECT snap, lots, cost FROM stock_snapshots WHERE org_id=? ORDER BY snap DESC LIMIT 12", orgId) };
 }

@@ -58,6 +58,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 ## 4. What exists (done)
 
 - Auth with customer and admin roles; admin manages companies (incl. **region**) and users.
+- **Tolerant upload validation** with plain-English warnings ("done, with notes") and specific refusals.
 - **Month calendar on the Import page** (uploaded / partial / missing / older months, month-targeted upload, what more history unlocks).
 - **Quanto importer**: header-matched parsing, sales/stock auto-detect, one-report-per-month rule, replace, reject reasons, import history, CLI for bulk history.
 - **Reports**: overview, supplier/brand/section scorecards, buy plan (open-to-buy), **purchase tips by brand with price ranges**, **clearance** (lot-level ladder with floors, batches, CSV, tracking; brand-level steps when there is no stock report).
@@ -107,6 +108,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 | Fresh-lot floor in the buy plan | New lots drive a large share of a fashion shop's sales; a pure cover rule starves it. |
 | Seasons anchored to events | Lunar festivals move up to a month between years. |
 | Learn lifts from each shop's own sales, with starting estimates | Aadi masam is a lull in theory and not for a shop that runs Aadi offers; data decides. |
+| Validation is tolerant: refuse only wrong files, missing needed columns, mostly unreadable rows, or truly multi-month files; warn on the rest | The founder's rule: do not be harsh for minor issues. A refusal costs the client a month of data; a warning keeps it and says what is thin. Footer/total rows are skipped silently so warnings stay meaningful. |
 | One sales report per calendar month, Replace to correct | The founder's rule, to avoid confusion about overlapping uploads. |
 | Whole-file import in one transaction | A bad file must leave nothing behind; SQLite here is single-connection and synchronous. |
 | Sample data through the importer | Exercises the real path and keeps the demo honest. |

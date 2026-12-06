@@ -7,7 +7,7 @@
  */
 import fs from "node:fs";
 import { all, db, one, run } from "./db.ts";
-import { openQuanto, snapshotDateFromName, toSales, toStock } from "./quanto.ts";
+import { FileProblem, isFooterRow, openQuanto, snapshotDateFromName, toSales, toStock } from "./quanto.ts";
 import type { Reject, SalesRow, StockRow } from "./quanto.ts";
 
 const REJECT_KEEP = 50;
@@ -25,7 +25,25 @@ export interface ImportOpts {
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const monthName = (m: string) => `${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 
-export interface Outcome { kind: "sales" | "stock"; read: number; loaded: number; rejected: number; from: string; to: string; message: string; rejects: Reject[] }
+export interface Outcome { kind: "sales" | "stock"; read: number; loaded: number; rejected: number; from: string; to: string; message: string; rejects: Reject[]; warnings: string[] }
+
+/**
+ * How strict we are. A file is refused only when it is the wrong kind of file or cannot drive the engine:
+ *   - no header with BARCODE and Qty, or a required column missing (see quanto.ts);
+ *   - more than half of its rows unreadable (a different report or layout, not a few typing slips);
+ *   - a web sales file that genuinely spans months (more than 5% of its lines outside the main month).
+ * Everything else loads, and anything that makes the insights thinner is said plainly as a warning.
+ */
+const MAX_UNREADABLE = 0.5, STRAY_OK = 0.05, BLANK_WARN = 0.2;
+
+function tooBroken(read: number, bad: number, rejects: Reject[]): never | void {
+  if (read === 0 || bad / read <= MAX_UNREADABLE) return;
+  const counts = new Map<string, number>(); for (const r of rejects) counts.set(r.reason.replace(/bill date .* is in the future/, "bill date is in the future"), (counts.get(r.reason) ?? 0) + 1);
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  throw new FileProblem(`More than half of the rows (${bad.toLocaleString("en-IN")} of ${read.toLocaleString("en-IN")}) could not be read${top ? `. The most common problem is "${top[0]}" (for example row ${rejects.find((r) => r.reason === top[0])?.row})` : ""}. This usually means a different report or column layout than we expect, not a few typing slips. Please check the export and upload again. Nothing was loaded.`);
+}
+const share = (n: number, of: number) => (of ? n / of : 0);
+const pctTxt = (n: number, of: number) => `${Math.max(1, Math.round(share(n, of) * 100))}%`;
 
 /** Last sale date per barcode on or before `day`, used to tell stuck stock from slow stock at a past snapshot. */
 function lastSaleMap(orgId: number, day: string) {
@@ -105,27 +123,49 @@ export async function loadFile(orgId: number, importId: number, path: string, or
   const future = isoDay(Date.now() + 2 * DAY);
 
   if (sheet.kind === "sales") {
-    const rows: SalesRow[] = [];
+    let rows: SalesRow[] = [];
     for await (const r of sheet.rows) {
+      if (isFooterRow(r.get)) continue;
       read++; const x = toSales(r.get);
       if (typeof x === "string") reject(r.row, x);
       else if (x.day > future) reject(r.row, `bill date ${x.day} is in the future`);
       else rows.push(x);
     }
-    if (!rows.length) throw new Error("No usable sales rows were found in this file.");
+    tooBroken(read, bad, rejects);
+    if (!rows.length) throw new FileProblem("No usable sales lines were found in this file (every row was missing a barcode, date, quantity or amount). Please check the export. Nothing was loaded.");
     await new Promise((r) => setImmediate(r));
+    const warnings: string[] = [];
     let range: { from: string; to: string } | undefined;
     if (opts.strict) {
-      const months = [...new Set(rows.map((r) => r.day.slice(0, 7)))].sort();
-      if (months.length > 1) throw new Error(`This file covers ${months.length} months (${months.map(monthName).join(", ")}). Upload one month at a time: one sales report per month.`);
-      const m = months[0], last = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
+      const counts = new Map<string, number>(); for (const r of rows) counts.set(r.day.slice(0, 7), (counts.get(r.day.slice(0, 7)) ?? 0) + 1);
+      const months = [...counts.keys()].sort();
+      if (months.length > 1) {
+        const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+        if (share(main[1], rows.length) < 1 - STRAY_OK) throw new FileProblem(`This file covers ${months.length} months (${months.map((m) => `${monthName(m)}: ${counts.get(m)!.toLocaleString("en-IN")} lines`).join(", ")}). Upload one month at a time: one sales report per month. Nothing was loaded.`);
+        const stray = rows.length - main[1];
+        rows = rows.filter((r) => r.day.startsWith(main[0]));          // a few late or early bills do not make it a two-month file
+        warnings.push(`${stray.toLocaleString("en-IN")} line${stray === 1 ? "" : "s"} dated outside ${monthName(main[0])} (${pctTxt(stray, stray + main[1])} of the file) were left out. Upload them with their own month's report.`);
+      }
+      const m = [...counts.keys()].length > 1 ? [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0] : months[0], last = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
       if (opts.expectMonth && m !== opts.expectMonth) throw new Error(`You chose ${monthName(opts.expectMonth)}, but this file is for ${monthName(m)}. Pick the report for ${monthName(opts.expectMonth)}, or clear the month choice to upload it as ${monthName(m)}.`);
       const held = one<{ n: number; d: number | null }>("SELECT COUNT(*) n, MAX(i.finished_at) d FROM sales_lines s LEFT JOIN imports i ON i.id=s.import_id WHERE s.org_id=? AND s.day>=? AND s.day<=?", orgId, m + "-01", last);
       if (held && held.n > 0 && !opts.replace) throw new Error(`Sales for ${monthName(m)} are already uploaded. Only one sales report per month is kept. If this is a corrected version, tick "Replace" and upload it again.`);
       range = { from: m + "-01", to: last };
     }
+    // plain-English notes on anything that will make the insights thinner (the file is still loaded)
+    const n = rows.length, c = sheet.columns;
+    const lacking = (field: string, blank: (r: SalesRow) => boolean) => !c.has(field) || share(rows.filter(blank).length, n) >= BLANK_WARN;
+    if (lacking("cost", (r) => !!r.guessedCost)) warnings.push(`PURCHASE RATE is ${c.has("cost") ? `blank on ${pctTxt(rows.filter((r) => r.guessedCost).length, n)} of lines` : "not in this file"}, so margins use an estimate (70% of the sale rate). Include it in the export for exact margins and stuck-stock values.`);
+    if (lacking("purchased", (r) => r.purchased === null)) warnings.push(`PURCHASE DATE is ${c.has("purchased") ? `blank on ${pctTxt(rows.filter((r) => r.purchased === null).length, n)} of lines` : "not in this file"}, so we cannot tell how old those lots are. The fresh-versus-old-stock tips and clearance steps will be less reliable.`);
+    if (lacking("mrp", (r) => r.mrp === 0)) warnings.push(`SALE RATE is ${c.has("mrp") ? `blank on ${pctTxt(rows.filter((r) => r.mrp === 0).length, n)} of lines` : "not in this file"}, so discounts and price ranges cannot be worked out for those lines.`);
+    const names = ([["brand", "BRAND", (r: SalesRow) => r.brand === "UNKNOWN"], ["supplier", "SUPPLIER", (r: SalesRow) => r.supplier === "UNKNOWN"], ["section", "SECTION", (r: SalesRow) => r.section === "UNKNOWN"], ["product", "PRODUCT", (r: SalesRow) => r.product === "UNKNOWN"]] as const)
+      .filter(([f, , blank]) => !c.has(f) || share(rows.filter(blank).length, n) >= 0.5).map(([, label]) => label);
+    if (names.length) warnings.push(`${names.join(", ")} ${names.length === 1 ? "is" : "are"} missing or mostly blank, so the tips and scorecards that group by ${names.length === 1 ? "it" : "them"} will be thin.`);
+    if (!c.has("taxable") || !c.has("value")) warnings.push(`${c.has("taxable") ? "Value" : "Taxable"} is not in this file, so it was worked out from ${c.has("taxable") ? "Taxable" : "Value"} assuming 5% tax. Net sales and margins may be slightly off.`);
+    if (bad > 0) warnings.push(`${bad.toLocaleString("en-IN")} row${bad === 1 ? "" : "s"} (${pctTxt(bad, read)}) could not be read and ${bad === 1 ? "was" : "were"} left out. The first few are listed below; fix them in Quanto and use Replace if they matter.`);
+    if (n < 30) warnings.push(`Only ${n} sales line${n === 1 ? "" : "s"}. If this is meant to be a whole month, please check the export.`);
     const s = saveSales(orgId, importId, rows, range);
-    return { kind: "sales", read, loaded: rows.length, rejected: bad, from: s.from, to: s.to, rejects,
+    return { kind: "sales", read, loaded: rows.length, rejected: bad, from: s.from, to: s.to, rejects, warnings,
       message: `${rows.length.toLocaleString("en-IN")} sales lines for ${s.from} to ${s.to}.${s.replaced ? ` Replaced ${s.replaced.toLocaleString("en-IN")} lines already held for those dates.` : ""}` };
   }
 
@@ -134,15 +174,23 @@ export async function loadFile(orgId: number, importId: number, path: string, or
   if (snap > future) throw new Error(`The stock date ${snap} is in the future.`);
   const rows: StockRow[] = [];
   for await (const r of sheet.rows) {
+    if (isFooterRow(r.get)) continue;
     read++; const x = toStock(r.get);
     if (typeof x === "string") reject(r.row, x);
     else if (x.qty < 0) reject(r.row, "negative stock quantity");
     else rows.push(x);
   }
-  if (!rows.some((r) => r.qty > 0)) throw new Error("No stock with a positive quantity was found in this file.");
+  tooBroken(read, bad, rejects);
+  if (!rows.some((r) => r.qty > 0)) throw new FileProblem("No stock with a positive quantity was found in this file. Please check the export. Nothing was loaded.");
   await new Promise((r) => setImmediate(r));
+  const warnings: string[] = [], sc = sheet.columns;
+  if (!sc.has("purchased") || share(rows.filter((r) => r.purchased === null).length, rows.length) >= BLANK_WARN) warnings.push(`PURCHASE DATE is ${sc.has("purchased") ? `blank on ${pctTxt(rows.filter((r) => r.purchased === null).length, rows.length)} of lots` : "not in this file"}, so lot ages are approximate (lots we already know keep their date). Clearance and stuck-stock figures depend on age.`);
+  const snames = ([["brand", "BRAND", (r: StockRow) => r.brand === "UNKNOWN"], ["supplier", "SUPPLIER", (r: StockRow) => r.supplier === "UNKNOWN"], ["section", "SECTION", (r: StockRow) => r.section === "UNKNOWN"]] as const)
+    .filter(([f, , blank]) => !sc.has(f) || share(rows.filter(blank).length, rows.length) >= 0.5).map(([, label]) => label);
+  if (snames.length) warnings.push(`${snames.join(", ")} ${snames.length === 1 ? "is" : "are"} missing or mostly blank in this stock report, so scorecards and clearance batches that group by ${snames.length === 1 ? "it" : "them"} will be thin.`);
+  if (bad > 0) warnings.push(`${bad.toLocaleString("en-IN")} row${bad === 1 ? "" : "s"} (${pctTxt(bad, read)}) could not be read and ${bad === 1 ? "was" : "were"} left out. The first few are listed below.`);
   const s = saveStock(orgId, importId, snap, rows);
-  return { kind: "stock", read, loaded: s.lots, rejected: bad, from: snap, to: snap, rejects,
+  return { kind: "stock", read, loaded: s.lots, rejected: bad, from: snap, to: snap, rejects, warnings,
     message: `${s.lots.toLocaleString("en-IN")} lots in stock on ${snap}.${s.isNewest ? " This is now your current stock." : " An older date than your current stock, so it only adds to the stock trend."}` };
 }
 
@@ -157,8 +205,8 @@ export function startImport(orgId: number, by: string, files: Upload[], snapDate
     chain = chain.then(async () => {
       try {
         const o = await loadFile(orgId, ids[i], f.path, f.name, snapDate, opts);
-        run("UPDATE imports SET status='done', rows_read=?, rows_loaded=?, rows_rejected=?, period_from=?, period_to=?, message=?, rejects=?, finished_at=? WHERE id=?",
-          o.read, o.loaded, o.rejected, o.from, o.to, o.message, JSON.stringify(o.rejects), Date.now(), ids[i]);
+        run("UPDATE imports SET status='done', rows_read=?, rows_loaded=?, rows_rejected=?, period_from=?, period_to=?, message=?, rejects=?, warnings=?, finished_at=? WHERE id=?",
+          o.read, o.loaded, o.rejected, o.from, o.to, o.message, JSON.stringify(o.rejects), JSON.stringify(o.warnings), Date.now(), ids[i]);
       } catch (e) {
         run("UPDATE imports SET status='failed', message=?, finished_at=? WHERE id=?", e instanceof Error ? e.message.slice(0, 400) : "Import failed.", Date.now(), ids[i]);
       } finally { fs.rm(f.path, { force: true }, () => {}); }

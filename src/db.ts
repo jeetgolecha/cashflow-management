@@ -4,7 +4,7 @@ export const db = new DatabaseSync(process.env.DB_PATH ?? "data.db");
 db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL");
 
 /** Bump when the schema changes shape. Before launch an old file is simply rebuilt from sample data. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const TABLES = [
   "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS imports (
   rows_read INTEGER NOT NULL DEFAULT 0, rows_loaded INTEGER NOT NULL DEFAULT 0, rows_rejected INTEGER NOT NULL DEFAULT 0,
   period_from TEXT, period_to TEXT,                        -- sales: first/last bill date; stock: both = snapshot date
   message TEXT, rejects TEXT,                              -- rejects: JSON list of {row, reason}, capped
+  warnings TEXT,                                           -- JSON list of plain-English notes: the file loaded, but something makes insights thinner
   uploaded_by TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER
 );
 

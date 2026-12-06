@@ -206,3 +206,8 @@ input[type=file] { max-width: 100%; }
 .unlocks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 24px; }
 .unlocks li { color: var(--text); } .unlocks li.done { color: var(--ink); } .unlocks li span:first-child { display: inline-block; width: 18px; color: var(--primary-deep); font-weight: 800; }
 @media (max-width: 520px) { .months { grid-template-columns: repeat(2, 1fr); } }
+
+.status.warn { background: #fdecc4; color: #7a5200; }
+.warnlist { margin: 8px 0 0; padding: 8px 12px 8px 28px; background: #fff6df; border-radius: 10px; color: #6b4a00; } .warnlist li { margin-bottom: 4px; }
+td.small { white-space: normal; }
+.status { white-space: nowrap; }

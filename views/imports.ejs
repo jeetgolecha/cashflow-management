@@ -20,7 +20,9 @@
   <% const c = cov2, fmtD = (ms) => ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; %>
   <% if (!c.hasAny) { %><p>You haven't uploaded any months yet. Start with the most recent complete month, then add older months if you have them: the more history, the better your seasons and brand tips.</p>
   <% } else { %><p><b><%= c.have %> month<%= c.have === 1 ? '' : 's' %></b> of sales, from <b><%= monthName(c.first) %></b>.
-    <% if (c.missing.length) { %><span class="strong" style="color:#b02a00">Missing: <%= c.missing.map(monthName).join(', ') %>.</span> Upload <%= c.missing.length === 1 ? 'it' : 'them' %> to close the gap<%= c.missing.length === 1 ? '' : 's' %>.<% } else { %>No gaps since you started.<% } %>
+    <% const list = (a) => a.slice(0, 6).map(monthName).join(', ') + (a.length > 6 ? ' and ' + (a.length - 6) + ' more' : ''); %>
+    <% if (c.gaps.length) { %><span class="strong" style="color:#b02a00">Gaps in your history: <%= list(c.gaps) %>.</span> Upload <%= c.gaps.length === 1 ? 'it' : 'them' %> to close <%= c.gaps.length === 1 ? 'the gap' : 'the gaps' %>.<% } else { %>No gaps in your history.<% } %>
+    <% if (c.behind.length) { %> Latest month uploaded: <b><%= monthName(c.lastHeld) %></b>; <%= c.behind.length === 1 ? 'the next one to upload is' : c.behind.length + ' newer months are not uploaded yet, starting with' %> <b><%= monthName(c.behind[0]) %></b>.<% } %>
     <% if (c.partial.length) { %> Partly covered: <%= c.partial.map(monthName).join(', ') %> (see below).<% } %></p>
   <p class="muted small">Have older reports from before you joined? Add them below: each extra month improves your festival forecasts and brand tips.</p><% } %>
 
@@ -87,9 +89,10 @@
     <thead><tr><th>File</th><th>Type</th><th>Status</th><th class="r">Rows read</th><th class="r">Loaded</th><th class="r">Skipped</th><th>Result</th></tr></thead>
     <tbody><% list.forEach(i => { %>
       <tr><td><%= i.filename %><br><span class="muted small"><%= new Date(i.created_at).toLocaleString('en-IN') %> · <%= i.uploaded_by %></span></td>
-        <td><%= i.kind || '…' %></td><td><span class="status <%= i.status %>"><%= i.status %></span></td>
+        <td><%= i.kind || '…' %></td><td><span class="status <%= i.status === 'done' && i.warnList.length ? 'warn' : i.status %>"><%= i.status === 'done' && i.warnList.length ? 'done, with notes' : i.status %></span></td>
         <td class="r"><%= num(i.rows_read) %></td><td class="r"><%= num(i.rows_loaded) %></td><td class="r"><%= num(i.rows_rejected) %></td>
-        <td class="small"><%= i.message || '' %>
+        <td class="small"><%= i.status === 'failed' ? 'Not accepted. ' : '' %><%= i.message || '' %>
+          <% if (i.warnList.length) { %><ul class="warnlist"><% i.warnList.forEach(w => { %><li><%= w %></li><% }) %></ul><% } %>
           <% if (i.rejectList.length) { %><details class="more"><summary><%= i.rows_rejected %> rows skipped</summary>
             <ul class="small"><% i.rejectList.slice(0, 20).forEach(r => { %><li>row <%= r.row %>: <%= r.reason %></li><% }) %></ul>
             <% if (i.rows_rejected > 20) { %><span class="muted small">…and <%= i.rows_rejected - 20 %> more.</span><% } %></details><% } %></td></tr>

@@ -9,7 +9,7 @@ should be fixed. Read [Architecture.md](Architecture.md) for the wider picture a
 - **Engine**: SQLite through Node's built-in `node:sqlite`, one file (`data.db`, or the path in `DB_PATH`).
 - **Settings on open**: `foreign_keys = ON`, `journal_mode = WAL`, `synchronous = NORMAL`. One connection, synchronous, one process.
 - **Multi-tenancy**: a shared schema; **every business table carries `org_id`** and **every query filters on it**.
-- **Versioning**: `PRAGMA user_version` holds `SCHEMA_VERSION` (currently **4**). A mismatch drops every table and rebuilds
+- **Versioning**: `PRAGMA user_version` holds `SCHEMA_VERSION` (currently **5**). A mismatch drops every table and rebuilds
   (see section 8: acceptable only before real clients).
 - **Scale reference** (one real retailer, 18 months): about 718,000 sales lines, 110,000 lots, 35 imports, 16 stock snapshots;
   database file about 120 MB. Importing it all takes about a minute; no query needs to leave SQLite.
@@ -88,6 +88,7 @@ appear in sales before any stock file has been seen.
 | `period_from`, `period_to` | TEXT | sales: first and last bill date in the file; stock: both are the snapshot date |
 | `message` | TEXT | the plain-English result or error shown on the Imports page |
 | `rejects` | TEXT | JSON array of `{row, reason}`, **capped at 50** |
+| `warnings` | TEXT | JSON array of plain-English notes: the file loaded, but something makes the insights thinner (see Data-Contract.md, tolerance policy) |
 | `uploaded_by` | TEXT NOT NULL | the uploader's email (`cli` for the command line) |
 | `created_at`, `finished_at` | INTEGER | epoch ms |
 
@@ -247,7 +248,7 @@ These are deliberate shortcuts for the pre-launch phase. Items 1 to 3 should hap
 Read from the live schema on every commit by `scripts/docs.ts`; it must agree with the hand-written sections above. If it does not, the prose is out of date. Never edit this block by hand.
 
 <!-- BEGIN GENERATED:schema (do not edit; run `npm run docs:gen`) -->
-Schema version **4**. 8 tables: `clearance_actions`, `imports`, `lots`, `orgs`, `sales_lines`, `sessions`, `stock_snapshots`, `users`.
+Schema version **5**. 8 tables: `clearance_actions`, `imports`, `lots`, `orgs`, `sales_lines`, `sessions`, `stock_snapshots`, `users`.
 
 #### `clearance_actions`
 
@@ -281,6 +282,7 @@ Schema version **4**. 8 tables: `clearance_actions`, `imports`, `lots`, `orgs`, 
 | `period_to` | TEXT | yes |  |  |
 | `message` | TEXT | yes |  |  |
 | `rejects` | TEXT | yes |  |  |
+| `warnings` | TEXT | yes |  |  |
 | `uploaded_by` | TEXT | no |  |  |
 | `created_at` | INTEGER | no |  |  |
 | `finished_at` | INTEGER | yes |  |  |

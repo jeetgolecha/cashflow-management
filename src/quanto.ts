@@ -15,6 +15,8 @@ export interface Reject { row: number; reason: string }
 export interface SalesRow {
   barcode: string; day: string; bill: string | null; qty: number; value: number; taxable: number;
   mrp: number; cost: number; section: string; product: string; brand: string; supplier: string; size: string | null; purchased: string | null;
+  /** the export had no usable purchase rate, so `cost` is an estimate; `derived`: Taxable or Value was worked out from the other */
+  guessedCost?: boolean; derived?: boolean;
 }
 export interface StockRow {
   barcode: string; qty: number; mrp: number; cost: number; section: string; product: string; brand: string;
@@ -23,13 +25,28 @@ export interface StockRow {
 
 export const MAX_ROWS = 600_000;
 
-/** header name (lower case, trimmed) -> field. First non-empty column wins when a header appears twice. */
+/**
+ * Header text, with case, spaces and punctuation ignored ("Bill Date", "BILL_DATE" and "billdate" are the same), -> field.
+ * First non-empty column wins when a header appears twice. A few safe aliases are accepted (Quantity for Qty, and so on).
+ */
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const COLS: Record<string, string> = {
-  "barcode": "barcode", "bill date": "day", "bill no": "bill", "product": "product", "product group": "group",
-  "purchase date": "purchased", "purchase rate": "cost", "sale rate": "mrp", "size": "size", "section": "section",
-  "supplier": "supplier", "brand": "brand", "qty": "qty", "value": "value", "taxable": "taxable",
-  "cost price": "costprice", "stock location": "location", "sale location": "location",
+  barcode: "barcode", barcodeno: "barcode", barcodenumber: "barcode",
+  billdate: "day", invoicedate: "day",
+  billno: "bill", billnumber: "bill", invoiceno: "bill", invoicenumber: "bill",
+  product: "product", productname: "product", productgroup: "group",
+  purchasedate: "purchased", purchaserate: "cost", salerate: "mrp", mrp: "mrp", size: "size",
+  section: "section", supplier: "supplier", suppliername: "supplier", brand: "brand", brandname: "brand",
+  qty: "qty", quantity: "qty", qtysold: "qty", value: "value", taxable: "taxable", taxablevalue: "taxable",
+  costprice: "costprice", stocklocation: "location", salelocation: "location",
 };
+
+/** What each report needs (the engine cannot work without these) and what makes the insights better. */
+export const NEEDED = { sales: ["BARCODE", "BILL DATE", "Qty", "Value or Taxable"], stock: ["BARCODE", "Qty", "PURCHASE RATE", "SALE RATE"] };
+export const BETTER = ["PURCHASE DATE", "PURCHASE RATE", "SALE RATE", "BRAND", "SUPPLIER", "SECTION", "PRODUCT"];
+
+/** A problem with the file itself (wrong type, missing required columns): the file is not accepted and the message says how to fix it. */
+export class FileProblem extends Error {}
 
 /** Unwrap ExcelJS cell values (rich text, formulas, hyperlinks) to a plain scalar. */
 function plain(v: unknown): unknown {
@@ -83,7 +100,7 @@ export function snapshotDateFromName(name: string): string | null {
   return m ? valid(+m[3], +m[2], +m[1]) : null;
 }
 
-export interface Sheet { kind: Kind; rows: AsyncGenerator<{ row: number; get: (f: string) => unknown }> }
+export interface Sheet { kind: Kind; columns: Set<string>; rows: AsyncGenerator<{ row: number; get: (f: string) => unknown }> }
 
 interface RawRow { number: number; values: unknown[] }
 
@@ -114,18 +131,23 @@ async function* rowsOf(path: string): AsyncGenerator<RawRow> {
 /** Opens the first worksheet, decides sales vs stock from its headers, and streams rows without loading the file into memory. */
 export async function openQuanto(path: string): Promise<Sheet> {
   const it = rowsOf(path);
-  let head: Map<string, number[]> | null = null;
+  let head: Map<string, number[]> | null = null, firstHeaders: string[] = [];
   for (let i = 0; i < 20 && !head; i++) {            // header is normally row 1; tolerate a few title rows
     const r = await it.next(); if (r.done) break;
     const cells = r.value.values.slice(1);
+    if (!firstHeaders.length) firstHeaders = cells.map((c) => text(c)).filter(Boolean).slice(0, 8);
     const map = new Map<string, number[]>();
-    cells.forEach((c, idx) => { const f = COLS[text(c).toLowerCase()]; if (f) map.set(f, [...(map.get(f) ?? []), idx]); });
+    cells.forEach((c, idx) => { const f = COLS[norm(text(c))]; if (f) map.set(f, [...(map.get(f) ?? []), idx]); });
     if (map.has("barcode") && map.has("qty")) head = map;
   }
-  if (!head) throw new Error("This doesn't look like a Quanto report: no header row with BARCODE and Qty was found.");
-  const kind: Kind = head.has("day") && head.has("bill") ? "sales" : "stock";
-  if (kind === "stock" && !(head.has("cost") && head.has("mrp"))) throw new Error("Stock report is missing PURCHASE RATE or SALE RATE columns.");
-  if (kind === "sales" && !(head.has("value") && head.has("taxable"))) throw new Error("Sales report is missing Value or Taxable columns.");
+  if (!head) throw new FileProblem(`This doesn't look like a Quanto sales or stock report: we couldn't find a header row with BARCODE and Qty${firstHeaders.length ? ` (the first row has: ${firstHeaders.join(", ")})` : " (the sheet looks empty)"}. Please export the Sales report from Quanto as Excel and upload that. Nothing was loaded.`);
+  const kind: Kind = head.has("day") ? "sales" : "stock";
+  const missing = kind === "sales"
+    ? [!head.has("barcode") && "BARCODE", !head.has("day") && "BILL DATE", !head.has("qty") && "Qty", !head.has("value") && !head.has("taxable") && "Value (or Taxable)"].filter(Boolean)
+    : [!head.has("cost") && "PURCHASE RATE", !head.has("mrp") && "SALE RATE"].filter(Boolean);
+  if (missing.length) throw new FileProblem(kind === "stock"
+    ? `This looks like a stock report, but it has no ${missing.join(" or ")} column, which we need to value the stock. If it is meant to be a sales report, it also needs a BILL DATE column. In Quanto, export again with these columns: ${NEEDED.stock.join(", ")}. Nothing was loaded.`
+    : `This sales report is missing: ${missing.join(", ")}. We need ${NEEDED.sales.join(", ")} to work out sales. In Quanto, export again with those columns (for the best insights also include ${BETTER.join(", ")}). Nothing was loaded.`);
   const idxs = head;
   async function* rows() {
     let n = 0;
@@ -136,22 +158,30 @@ export async function openQuanto(path: string): Promise<Sheet> {
       yield { row: r.value.number, get: (f: string) => { for (const i of idxs.get(f) ?? []) { const v = plain(vals[i]); if (v !== null && v !== undefined && v !== "") return v; } return undefined; } };
     }
   }
-  return { kind, rows: rows() };
+  return { kind, columns: new Set(head.keys()), rows: rows() };
 }
 
 const str = (v: unknown, fallback: string) => { const s = text(v); return s === "" ? fallback : s.slice(0, 120); };
+
+/**
+ * Quanto ends its exports with total or blank rows (no barcode and no bill date). They are not sales lines and not mistakes,
+ * so they are skipped without comment. A line that has a date or quantity but no barcode is still reported.
+ */
+export const isFooterRow = (get: (f: string) => unknown) => !text(get("barcode")) && !text(get("day")) && !text(get("purchased")) && !text(get("section"));
 
 export function toSales(get: (f: string) => unknown): SalesRow | string {
   const barcode = text(get("barcode")); if (!barcode) return "missing barcode";
   const day = dateOf(get("day")); if (!day) return "unreadable bill date";
   const qty = num(get("qty")); if (qty === null) return "unreadable Qty";
-  const value = num(get("value")); const taxable = num(get("taxable"));
-  if (value === null || taxable === null) return "unreadable Value or Taxable";
+  let value = num(get("value")), taxable = num(get("taxable")), derived = false;
+  if (value === null && taxable === null) return "unreadable Value and Taxable";
+  if (taxable === null) { taxable = Math.round((value! / 1.05) * 100) / 100; derived = true; }       // flat 5% tax assumed, as for price floors
+  else if (value === null) { value = Math.round(taxable * 1.05 * 100) / 100; derived = true; }
   const mrp = num(get("mrp")) ?? 0;
-  let cost = num(get("cost"));
-  if (cost === null || cost <= 0) cost = mrp > 0 ? Math.round(mrp * 0.7 * 100) / 100 : 0;   // some lines carry no purchase rate
+  let cost = num(get("cost")); let guessedCost = false;
+  if (cost === null || cost <= 0) { cost = mrp > 0 ? Math.round(mrp * 0.7 * 100) / 100 : 0; guessedCost = true; }   // some lines carry no purchase rate
   return {
-    barcode: barcode.slice(0, 60), day, bill: text(get("bill")) || null, qty, value, taxable, mrp, cost,
+    barcode: barcode.slice(0, 60), day, bill: text(get("bill")) || null, qty, value: value!, taxable, mrp, cost, guessedCost, derived,
     section: str(get("section"), "UNKNOWN"), product: str(get("product"), "UNKNOWN"), brand: str(get("brand"), "UNKNOWN"),
     supplier: str(get("supplier"), "UNKNOWN"), size: text(get("size")) || null, purchased: dateOf(get("purchased")),
   };

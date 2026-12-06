@@ -72,6 +72,8 @@ The lunar festival dates are a table in `src/calendar.ts` (`DEFS`), valid to `CA
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
+| Import shows **"done, with notes"** | The file loaded but something makes insights thinner (a missing column, some unreadable rows) | Read the yellow notes on the Imports page; fix the export in Quanto if it matters and re-upload with Replace |
+| Import says "Not accepted" | The file is the wrong kind, lacks a needed column, or most rows are unreadable | The message names what is missing; export again from Quanto with those columns |
 | Import says "This file covers N months" | A web upload spans more than one calendar month | Export one month at a time. For bulk history use the CLI |
 | Import says "Sales for <month> are already uploaded" | One report per month is kept | Tick **Replace** if it is a corrected report |
 | Import says "can't tell which date it is for" | A stock file with no `d.m.yyyy` in its name | Rename it (`SHOP-30.11.2026.xlsx`) or enter the stock date on the upload form |

@@ -22,14 +22,36 @@ refused unless **Replace** is ticked (and a replace swaps the whole month); at m
 The command-line importer (`src/importcli.ts`) is deliberately **not** strict so history can be loaded in
 bulk, including files that straddle two months.
 
-## 2. Telling the two reports apart
+## 2. Telling the two reports apart, and how forgiving we are
 
 The first worksheet is scanned for a header row (the first 20 rows are tried, so title rows are tolerated) that has both
-`BARCODE` and `Qty`. Then:
+a **barcode** and a **quantity** column. Header text is compared **ignoring case, spaces and punctuation** (`Bill Date`, `BILL_DATE`
+and `billdate` are the same) and a few safe aliases are accepted (`Quantity` for `Qty`, `BILL NO`/`Invoice No`, `Taxable Value`, and so on).
 
-- **Sales report**: has `BILL DATE` and `BILL NO`.
-- **Stock report**: anything else with the required stock columns.
-- Neither: the file is refused with "This doesn't look like a Quanto report: no header row with BARCODE and Qty was found."
+- **Sales report**: has a bill-date column. (A bill-number column is not required.)
+- **Stock report**: no bill-date column.
+
+**The tolerance policy: refuse only what the engine cannot work with, and say plainly what is thin about everything else.**
+
+| Situation | What happens |
+|---|---|
+| Not a spreadsheet, a fake `.xlsx`, or no header with BARCODE and Qty | **Not accepted.** The message names the columns we found and what to export instead. |
+| Sales report missing BARCODE, BILL DATE, Qty, or both Value and Taxable | **Not accepted**, listing exactly what is missing and what to include. |
+| Stock report missing PURCHASE RATE or SALE RATE | **Not accepted**, same. |
+| More than **half** the rows unreadable | **Not accepted**: a different report or layout, not a few slips. The most common problem and an example row are named. |
+| No usable rows at all | **Not accepted.** |
+| A web sales file that genuinely covers several months (more than **5%** of its lines outside the main month) | **Not accepted**, with the lines per month. |
+| A web sales file with a few lines (up to 5%) from the next or previous month | **Accepted**; those lines are left out and a note says so. |
+| Value present but Taxable missing (or the reverse) | **Accepted**; the missing one is worked out assuming 5% tax, with a note. |
+| PURCHASE RATE, PURCHASE DATE or SALE RATE absent, or blank on 20% or more of lines | **Accepted**, with a note saying what gets estimated or lost (margins use 70% of the sale rate; lot ages become approximate; discounts and price ranges can't be worked out). |
+| BRAND, SUPPLIER, SECTION or PRODUCT absent or mostly blank | **Accepted**, with a note that the tips and scorecards that group by it will be thin. |
+| A few unreadable rows (up to half) | **Accepted**; they are left out, counted, and the first 50 listed with their row numbers. |
+| Blank or total rows at the bottom of an export (no barcode, no date) | Skipped silently: not data, not a mistake. |
+| Fewer than 30 sales lines | **Accepted**, with a note to check it is the whole month. |
+| A stock report with no date in its name | **Not accepted** until the date is entered on the upload form. |
+
+Notes appear on the Imports page as **"done, with notes"** with a yellow list under the result; refused files show **failed**, "Not accepted" and the
+fix. Nothing is ever half-loaded: a refused file loads nothing.
 
 ## 3. Sales report columns
 
@@ -39,10 +61,10 @@ Header text is compared case-insensitively after trimming. If a header appears t
 |---|---|---|---|
 | `BARCODE` | lot id | **yes** | identifies the purchase lot (see DB-Schema.md); text, kept as is, max 60 characters |
 | `BILL DATE` | day | **yes** | `dd-mm-yyyy` text, `dd/mm/yyyy`, `yyyy-mm-dd`, a real Excel date, or an Excel serial number |
-| `BILL NO` | bill | yes (to detect the file as sales) | traceability only |
+| `BILL NO` | bill | no | traceability only |
 | `Qty` | qty | **yes** | pieces or metres sold; **negative for returns**; may be fractional (fabric) |
-| `Value` | value | **yes** | line value **including tax**, after discount |
-| `Taxable` | taxable | **yes** | line value **excluding tax**: the net sales figure used everywhere |
+| `Value` | value | **yes, unless Taxable is present** | line value **including tax**, after discount |
+| `Taxable` | taxable | **yes, unless Value is present** (the other is derived at 5% tax, with a note) | line value **excluding tax**: the net sales figure used everywhere |
 | `SALE RATE` | mrp | no (0 if missing) | unit list price; discount = `1 − value ÷ (qty × mrp)` |
 | `PURCHASE RATE` | cost | no | unit purchase rate **before tax**; if missing or not positive it is **estimated as 70% of `SALE RATE`**, so margins on those lines are estimates |
 | `PURCHASE DATE` | purchased | no | the lot's purchase date; if missing the lot's age is measured from its first bill date |
@@ -88,13 +110,13 @@ Duplicate barcodes inside one stock file are summed.
 
 ## 6. What is rejected, and what the user sees
 
-**Row level** (the file still loads; rejected rows are counted, and the first 50 are listed with row numbers on the Imports page):
-`missing barcode`, `unreadable bill date`, `unreadable Qty`, `unreadable Value or Taxable`, `bill date YYYY-MM-DD is in the future`,
+**Row level** (the file still loads unless more than half the rows are bad; rejected rows are counted, and the first 50 are listed with row numbers on the Imports page):
+`missing barcode`, `unreadable bill date`, `unreadable Qty`, `unreadable Value and Taxable` (neither present), `bill date YYYY-MM-DD is in the future`,
 `unreadable SALE RATE or PURCHASE RATE` (stock), `negative stock quantity`.
 
 **File level** (nothing is loaded; the import shows **failed** with a plain-English message):
 not a Quanto report; sales report missing `Value`/`Taxable`; stock report missing `PURCHASE RATE`/`SALE RATE`; more than 600,000 rows;
-a sales file covering more than one month (web); a month already held without **Replace** (web); no usable rows; stock date unknown or in the future; unreadable workbook.
+a sales file with more than 5% of its lines outside the main month (web); a month already held without **Replace** (web); no usable rows; stock date unknown or in the future; unreadable workbook.
 
 ## 7. How a loaded file changes the data
 
