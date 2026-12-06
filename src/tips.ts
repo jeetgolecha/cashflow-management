@@ -56,9 +56,9 @@ function rangeOf(ls: Line[]): Range | null {
 
 /**
  * Verdicts use the two signals that held up when tested on a real retailer's history (sales up to a date, then how the
- * stock bought afterwards turned out, at five different dates): the share of a brand's sales that come from FRESH lots
+ * stock bought afterwards turned out, at seven different dates): the share of a brand's sales that come from FRESH lots
  * (under 60 days old) and the share that comes from OLD lots (over 180 days). Brands with 65%+ fresh and under 20% old
- * left 9-15 points less unsold stock at every date; brands with under 45% fresh or 20%+ old left more unsold at four of five.
+ * left 8-17 points less unsold stock at all seven month-end cut-offs; brands with under 45% fresh or 20%+ old left more unsold at six of seven (scripts/backtest-tips.ts).
  * Trend, discount and margin did not predict consistently, so they are shown but never drive a verdict.
  */
 export type TipKind = "Reorder freely" | "Buy as normal" | "Buy carefully" | "Too little data";

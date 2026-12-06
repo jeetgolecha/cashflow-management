@@ -3,7 +3,22 @@
 Inventory cash-flow dashboard for textile retail: shows where cash is trapped in dead/excess stock,
 what to buy (only items that are moving), and which brands earn their shelf space.
 
-**Working on this code? Read [Architecture.md](Architecture.md) (what and why) [DB-Schema.md](DB-Schema.md) (database design) and [Plan.md](Plan.md) (rules, how to verify, roadmap) first.**
+**Working on this code (human or agent)? Start with [CLAUDE.md](CLAUDE.md).** The documents:
+
+| Document | What it is |
+|---|---|
+| [CLAUDE.md](CLAUDE.md) / [AGENTS.md](AGENTS.md) | entry point for agents: read order, rules, commands, and how documentation stays up to date |
+| [Plan.md](Plan.md) | non-negotiable rules, how to verify a change, pitfalls, roadmap, decision log |
+| [Architecture.md](Architecture.md) | stack and why, modules, engines, security (with generated route and constant tables) |
+| [DB-Schema.md](DB-Schema.md) | database design (with a generated column reference) |
+| [Data-Contract.md](Data-Contract.md) | the Quanto reports: columns, rules, quirks |
+| [Domain.md](Domain.md) | textile retail and South Indian calendar terms; how to word advice |
+| [Evidence.md](Evidence.md) | what was tested, what held up, what failed, how to re-run |
+| [Runbook.md](Runbook.md) | run, onboard a client, back up, refresh the calendar, troubleshoot |
+| [CHANGELOG.md](CHANGELOG.md) | generated from git history |
+
+A git hook (installed by `npm install`) regenerates the generated parts of the docs on every commit and blocks commits that leave
+the docs behind or include client data files.
 
 TypeScript on Node 22.18+ (runs `.ts` directly, no build step). Express + EJS + built-in `node:sqlite`.
 
@@ -52,8 +67,8 @@ its festival calendar. The **Season** tab and the purchase tips and buy plan use
   Aadi offers: the data decides.
 - Year on year: normal trading level against a year ago, and products and price bands gaining or losing share (needs ~18 months).
 - Tested walk-forward on one real retailer (10 month-ends, data only up to each date): forecast error for the next 30 days fell from
-  30% (trailing average) to 22%. Gains are in festival months (September forecast off by 7% against 38% for the trailing average;
-  Diwali month 29% against 61%); ordinary months are noisier and not always better. Starting estimates come from that one
+  30% (trailing average) to 22%. Gains are in festival months (September over-forecast by about 30% against 38% under-forecast by the trailing average;
+  the Diwali month 21% under against 61% under); ordinary months are noisier and not always better. Starting estimates come from that one
   retailer (halved toward "no effect"), so treat the first year as indicative and expect it to sharpen as each season repeats.
 
 A sales report cannot show what is still on the shelf (stock that never sold is invisible, and a "stopped selling" list built

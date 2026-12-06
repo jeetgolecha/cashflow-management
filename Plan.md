@@ -1,6 +1,6 @@
 # Plan
 
-For anyone, human or agent, who picks this project up. **Read [Architecture.md](Architecture.md) first, and [DB-Schema.md](DB-Schema.md) before touching the database.** This file says what
+For anyone, human or agent, who picks this project up. **Start with [CLAUDE.md](CLAUDE.md), then [Architecture.md](Architecture.md), and [DB-Schema.md](DB-Schema.md) before touching the database.** This file says what
 must not be broken, how to work here, what is done, and what to do next, in priority order.
 
 ## 1. North star
@@ -43,7 +43,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 5. If you touched a report or engine, test on **real-scale data** (hundreds of thousands of lines), not just the sample, for both correctness and speed.
 6. Look at the page in a browser at desktop and phone width (no horizontal scroll; no clipped text).
 7. If the change makes a claim about predictive value, back it with a walk-forward test and record the result in Architecture §10.
-8. Update `README.md`, `Architecture.md`, `DB-Schema.md` (and this file) if behaviour, the schema or a decision changed.
+8. Update the documents that describe what you changed (CLAUDE.md section 4 has the table). `npm run docs:gen` regenerates the generated blocks; the pre-commit hook does it for you and blocks a commit that leaves a described document behind. Do not bypass it with `--no-verify`.
 
 **Pitfalls already hit (don't repeat):**
 - A per-row correlated subquery over `sales_lines` took minutes. Use one grouped query and join in JS.
@@ -61,7 +61,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 - **Reports**: overview, supplier/brand/section scorecards, buy plan (open-to-buy), **purchase tips by brand with price ranges**, **clearance** (lot-level ladder with floors, batches, CSV, tracking; brand-level steps when there is no stock report).
 - **Seasonality**: region calendars, learned per-category lifts, forecast, year-on-year; feeds tips ceilings and the buy plan; Season tab.
 - Sample companies through the importer (one with stock, one sales-only).
-- Docs: README, this file, Architecture.
+- Docs: README, CLAUDE.md/AGENTS.md, this file, Architecture, DB-Schema, Data-Contract, Domain, Evidence, Runbook, generated CHANGELOG; `scripts/docs.ts` and the pre-commit hook keep them in step with the code; `scripts/backtest-*.ts` reproduce the evidence.
 
 ## 5. Roadmap, in priority order
 
@@ -72,6 +72,8 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 4. **Backups and data retention** for `data.db` (and a documented restore).
 5. **User management**: password change and reset, forced password change on first login for admin-created users, remove demo credentials from any non-dev start.
 6. **Audit log** of imports, replaces, applied clearance actions and admin changes.
+
+7a. **Login throttle behind a proxy**: set `trust proxy` in `server.ts` (see Runbook.md section 6); today every visitor behind a proxy shares one address.
 
 ### P1: product depth
 7. **Cache report results** per company and invalidate on import (pages take 2–7 s at full scale; the buy plan is slowest).

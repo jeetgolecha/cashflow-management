@@ -1,0 +1,95 @@
+# Domain guide
+
+The business this product serves, the words it uses, and how advice should be phrased. Read this before changing any
+recommendation, page text, or assumption about how a shop trades.
+
+## 1. The customer
+
+An owner (often the buyer too) of **one to a few clothing and textile shops** in South India, selling sarees, readymade garments
+for men, women and children, dhoti and towels, fabric and suiting, innerwear. They buy from **many small suppliers** in
+Tamil Nadu and across India, in **small lots** (the median lot on the first client was about 3 pieces), and they price against a
+printed list price. They bill on **Quanto**. They are busy, not analysts: they want to know *what to do*.
+
+Their problems, in their order of pain:
+1. **Dead stock**: they overbuy, buy what is not selling, or buy from a brand or supplier that doesn't sell through.
+2. **Shortage**: they buy too little of what does sell, especially before festivals.
+3. **Not knowing when to mark down**, so old stock sits until a sale month.
+
+The product exists to turn those into cash: buy less of what sticks, buy in time for what sells, and clear old stock early at a
+price that is still above cost.
+
+## 2. Glossary
+
+| Term | Meaning here |
+|---|---|
+| **Lot / barcode** | One purchase of one item: a purchase date, a purchase rate, a quantity. The barcode printed on it identifies the lot. Everything is measured per lot. Not a re-buyable product. |
+| **Section** | The shop's own department (`GENTS READYMADE`, `SILK SAREES`, `DHOTHY & TOWEL`, `SHIRTING & SUITING`). Free text, spelled differently by every shop. |
+| **Product** | The item type inside a section (`SHIRT`, `KURTI`, `KOORA PATTU`). |
+| **MRP / sale rate** | The list price on the tag, per unit (per metre for fabric). Discounts are taken off it. |
+| **Purchase rate / cost** | What the shop paid per unit, **before tax**. |
+| **Taxable / net sales** | Sales value excluding tax. Used for all sales figures. |
+| **GST** | The tax added to the sale. The product assumes a flat 5% when computing price floors; real clothing tax is 5% up to a price threshold and higher above it, so this is a known simplification. |
+| **Margin** | `(taxable − qty × cost) ÷ taxable`. |
+| **Quanto** | The billing software the first client uses; its reports are the product's only input. |
+| **Fresh lot / fresh share** | A lot less than about 2 months old when it sold. A brand's *fresh share* is the part of its sales that came from such lots. High means new stock sells soon after it arrives. |
+| **Old lot / old share** | A lot more than 6 months old when it sold. High means the brand is selling through old stock. |
+| **Stuck stock** | Stock older than 180 days with no sale for 90 days. The clearance pool. |
+| **Stock cover (days)** | Stock at cost ÷ average daily cost of sales. How many days the stock would last. |
+| **Sell-through** | Share of a lot's value sold within a period (here 30 or 60 days after purchase). |
+| **Open-to-buy** | The classic buying budget: expected sales + stock wanted at the end − stock you can really sell today. |
+| **Markdown ladder** | Tier 1 (20% off) → Tier 2 (30% off) → Tier 3 (bundle, return to supplier, or sell in bulk), each step after a stall; never below cost plus tax. |
+| **Lift** | How much busier a season is than the shop's normal level: 1.0× is normal, 5× is five times, 0.9× is quieter. |
+| **Normal level / baseline** | The shop's ordinary trading with festivals removed. |
+| **Deseasonalised level** | Recent sales divided by the season effect of those days. The current "normal". |
+| **WAPE** | Weighted absolute percentage error of a forecast: total absolute miss ÷ total actual. Lower is better. |
+
+## 3. The South Indian calendar, and why the product models it this way
+
+Two kinds of season, handled differently (see `src/calendar.ts`):
+
+**Lunar-calendar festivals move every year**, sometimes by a month. They are tabled by date for 2025 to 2028: **Diwali** (20 Oct
+2025, 8 Nov 2026, 29 Oct 2027, 17 Oct 2028), **Navaratri / Dasara** (Vijayadashami), **Onam**, **Vinayaka Chaturthi**,
+**Ugadi**, **Eid ul-Fitr**, **Bakrid**. Because they move, "the same weeks last year" is the wrong comparison: a late Diwali
+makes this year's quiet post-festival weeks look like last year's festival weeks. Seasons are anchored to the **event**.
+
+**Solar-calendar seasons are fixed by the sun** (same date every year, give or take a day):
+- **Pongal / Makar Sankranti**, 14 January: new clothes, dhoti and towels, children's wear. Build-up from about 2 January.
+- **Tamil New Year (Puthandu) and Vishu**, 14 April.
+- **Christmas**, 25 December: strongest in Kerala.
+- **Aadi masam** (Tamil Nadu) and **Karkidakam** (Kerala), about **17 July to 16 August**: traditionally *inauspicious for new
+  purchases and weddings*, so textbook advice calls it a lull; shops answer it with **Aadi sales**. **It is not a lull for every
+  shop**: the first client's Aadi sales ran at 1.1× its normal level in both years. This is why the engine measures each shop's
+  own Aadi effect and does not assume one.
+- **Margazhi**, about **16 December to 13 January**: no weddings or new beginnings; a mild lull before the Pongal build-up
+  (0.9× on the first client).
+- **School reopening**, late May to mid June: uniforms and children's wear.
+
+**Regions** (`orgs.region`) choose which events apply: Tamil Nadu (Pongal, Tamil New Year, Aadi, Margazhi, Vinayaka
+Chaturthi), Kerala (Onam, Vishu, Karkidakam, Christmas weighted up), Karnataka (Ugadi, Sankranti, Dasara), Andhra
+Pradesh and Telangana (Sankranti, Ugadi, Dasara/Bathukamma). All regions share Diwali, Eid, Bakrid, Christmas, school reopening.
+
+**Not yet modelled** (see Plan.md): the wedding-season muhurtham windows, Purattasi, Karthigai Deepam, Varalakshmi Vratham, Akshaya
+Tritiya. Eid dates depend on moon sighting and can shift a day.
+
+How strong a season is, per category, is **learned from each shop's own sales**. The first client's Diwali was about 5× its normal
+level over a 25-day build-up, Pongal about 1.7×, and Diwali lifted every category (silk sarees least, about 3.5×; gents, ladies and
+kids about 5.5×). These are one shop's numbers; expect other shops, and other states, to differ.
+
+## 4. What a good recommendation sounds like
+
+- **Say what to do, then why, in one or two plain sentences.** "Buy pieces priced ₹275 to ₹500. They are 65% of what you sell." Not
+  "price-band share optimisation".
+- **Use rupees and pieces in Indian grouping** (₹4,55,000; `short()` gives "₹4.55 Cr", "₹45.5 L").
+- **One action per line**, with the date or condition: "Stock should be on the shelf by 2027-01-02."
+- **State the limit where it applies**: "This doesn't know what is on your shelf." "Seen once; blended with a starting estimate."
+- **Prompts, not verdicts**: a "Buy carefully" tag means *look closer before ordering*, because the tested effect is real but modest.
+- **No jargon without the plain version next to it** (cover, sell-through, lift, WAPE are explained on the page or avoided).
+- **Never present an estimate as a measurement.** Starting estimates, one-time lifts and filled-in costs are labelled.
+
+## 5. Things that look like bugs but are not
+
+- A brand with 100% "sell-through" in a sales-only company: that figure is **meaningless** without stock (sold lots only); those pages are hidden in sales-only mode on purpose.
+- Aadi masam shown as 1.1× rather than a lull: the shop's data says so.
+- Stock value that differs from the exported `Cost Price` total: we use `qty × purchase rate` before tax, deliberately.
+- Lots with a purchase date equal to their first bill date: the export had no purchase date; their age is approximate.
+- Year-on-year sections saying "needs about 18 months": the comparison needs the same six months a year earlier to be inside the data.

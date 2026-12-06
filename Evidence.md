@@ -1,0 +1,101 @@
+# Evidence
+
+What has been tested, how, what held up and what did not, and how to repeat it. **Every claim the product makes about predictive
+value must trace back to a section here.** If you change an engine, re-run the relevant test and update the numbers, here and
+everywhere they are quoted (`grep` for the old figure).
+
+**Scope warning.** All results come from **one retailer** (a Tamil Nadu clothing and textile shop, about 18 months of sales: roughly
+718,000 sales lines, 110,000 lots, 16 stock reports). They indicate, they do not prove. Re-run on every new client; Plan.md P1 lists
+cross-client validation.
+
+## 1. Method
+
+**Walk-forward testing**: pick a cut-off date; build the signal or forecast using **only data on or before it**; judge it against
+what happened **after**. Repeat at many cut-offs and look at whether the result keeps its sign. Never tune on the period you
+judge on. Starting estimates for the season test are taken from the first months only.
+
+## 2. Results
+
+### 2.1 A plain "hold N days of cover" buy engine fails for this kind of shop
+Tried first (a stock-flow replay over 11 cycles): it recommended **69% less buying** than the client actually did, and in the replay
+lost sales mostly in the Diwali build-up. Reasons found: the client sells mainly **newness**. 57% of sales came from lots under 60
+days old; fresh stock sold about 21% of its value a month, falling to about 8% after six months; about 31% of each cycle's sales came
+from lots bought in that same cycle. **Consequence**: the buy plan includes a **fresh-lot floor** and does not count stuck stock as sellable.
+
+### 2.2 A sales report alone cannot list the stock to clear
+- Of the client's stuck stock (₹95.6 lakh, 9,402 lots), only **64% by value** had ever appeared in a sales report; the rest never sold, so sales alone cannot see it.
+- A "lots that sold before and have been quiet 90+ days" list had 65,331 lots, of which **only 6,362 (10%) were still in stock**. It was wrong nine times in ten, because most of those lots had simply sold out.
+- **Consequence**: lot-level clearance needs a stock report; sales-only clearance is at **brand** level, and the page says what it cannot see.
+
+### 2.3 Purchase-tip signals (`scripts/backtest-tips.ts`, `npm run backtest:tips`)
+At seven month-end cut-offs, each brand's signals were computed from sales up to the date; the outcome was the share of stock bought in
+the next 60 days still unsold in the latest stock file. Difference in unsold share (percentage points), brands **with** the signal minus **without**:
+
+| Signal | Jan | Feb | Mar | Apr | May | Jun | Jul | Reading |
+|---|---|---|---|---|---|---|---|---|
+| **FAST**: fresh share ≥ 65% and old share < 20% | −8 | −12 | −12 | −14 | −9 | −15 | −17 | **better at 7 of 7** |
+| **SLOW**: fresh share < 45% or old share ≥ 20% | +8 | +6 | −1 | +10 | +9 | +17 | +17 | worse at 6 of 7 |
+| trend ≤ −30% | +6 | −1 | −1 | +13 | +3 | −15 | −10 | unstable |
+| margin < 25% | +1 | −1 | +1 | −15 | −6 | −7 | −11 | unstable |
+| discount ≥ 9% | −10 | n/a | +14 | n/a | n/a | n/a | n/a | too few brands |
+
+(cut-offs 2026-01-31 to 2026-07-31). **Consequence**: verdicts use only the fresh and old shares (thresholds in `tips.ts`); trend,
+discount and margin are shown but never decide anything. The effect is **real but modest**. A separate earlier test of supplier and
+product-cell scoring (skip the lowest-scored 10% of each month's buying, judged on what those lots really did) netted only about
+₹11 lakh of cash on ₹12.3 crore of buying. That is why the page calls tips a prompt to look closer, not a forecast.
+
+### 2.4 Season model (`scripts/backtest-season.ts`, `npm run backtest:season`)
+At 10 month-ends (Jan to Oct 2026), the next 30 days of net sales were forecast from data up to that date.
+
+| | Trailing 90-day average | Season model, own learning | Season model + starting estimates |
+|---|---|---|---|
+| Error (WAPE) | **30%** | **22%** | **22%** |
+
+The gain is in festival months: the **September** forecast was about **30% too high** (the trailing average was **38% too low**), and the
+**Diwali** month about **21% too low** (the trailing average **61% too low**). **Ordinary months are noisier and not always better**
+(March, April and July were worse than the trailing average). Setting `TUNE.kPrior` (how strongly one observation is pulled toward a
+starting estimate) between 0.25 and 1 changed overall error by only 0.3 points; it trades September against Diwali. Shipped at 0.5.
+**Consequence**: seasons are applied automatically, shown with their basis ("your own sales, 2 years" vs "starting estimate"), and
+the buy plan keeps a manual adjustment box.
+
+### 2.5 What the first client's data says about events (whole-shop lifts)
+| Event | Lift | Seen |
+|---|---|---|
+| Diwali | 5.3× | 2 |
+| Pongal | 1.7× | 1 |
+| Bakrid | 2.1× | 1 (overlaps school reopening; treat as soft) |
+| Navaratri / Ayudha Pooja | 1.3× | 2 |
+| Eid ul-Fitr | 1.2× | 1 |
+| **Aadi masam** | **1.1×** | 2 (**not a lull** for this shop) |
+| Margazhi | 0.9× | 1 (a mild lull) |
+| Vinayaka Chaturthi, Tamil New Year, School reopening, Christmas | 0.9 to 1.1× | 1 to 2 |
+
+`PRIORS` in `seasonality.ts` are these, pulled **halfway toward 1** (a log-space average with "no effect"), because one shop is not a
+region. `ONAM` (1.8), `UGADI` (1.15) and `VISHU` (1.1) are **unmeasured analogies**, labelled as starting estimates and replaced by a
+shop's own history after one occurrence.
+
+### 2.6 The sample companies recover their built-in seasons
+Sample data is generated with known lifts (for example Diwali 4×, Onam 3×). The engine measured them within about 10 to 20%, always
+slightly low (the baseline absorbs a little of the festival). Used as a check that the learning is not inventing structure.
+
+## 3. Things that were tried and failed (so they are not tried again)
+
+| Idea | Why it failed |
+|---|---|
+| "Same weeks last year" seasonality | Festival dates move up to a month; a late Diwali looked like a quiet December. |
+| Shrinking last year's seasonal swing by half | Forecast a post-Diwali lull as if it were still the festival (a ₹259 lakh plan vs ₹70 lakh normal). |
+| Age-based sell rates fitted on one history, applied as "stock covers demand" | Made existing stock appear to cover everything; plan collapsed to ₹3 lakh. |
+| Copying the client's own typical stock cover as the target | Reproduces habit and releases no cash. Target cover is now a setting (default 75 days). |
+| Verdicts from sales trend, discount or margin | Signs flipped between cut-offs (2.3). |
+| Sales-only "went quiet" lot lists | 90% noise (2.2). |
+| Aggregating stock at cell level and replaying demand | Hides that stock in a cell can't serve demand for a different size or design; flattered the engine. |
+
+## 4. How to add or re-run evidence
+
+1. Put the client's exports **outside the repository** and import them into a throwaway database:
+   `DB_PATH=/tmp/test.db node src/importcli.ts "Test company" sales-*.xlsx stock-*.xlsx`.
+2. Run the relevant script against it (`DB_PATH=/tmp/test.db node scripts/backtest-season.ts <orgId> <region>`; same for tips).
+3. If you add a signal, add it to `scripts/backtest-tips.ts` and require it to **keep its sign at most cut-offs** before it may decide a verdict.
+4. Record the result in section 2 with the date range and what it changes, move failures to section 3, and update every quoted figure
+   (`README.md`, `Architecture.md` section 10, `src/tips.ts` header, `views/potips.ejs`).
+5. Do not paste client rows, brand or supplier names into this file.

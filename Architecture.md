@@ -162,8 +162,8 @@ Everything below was measured on the first client's real history (a Tamil Nadu r
 - Barcodes are one-off lots (median 3 pieces); the unit that can be planned and re-bought is brand, supplier, or section × product × price band.
 - 57% of sales came from lots under 60 days old; fresh stock sells about 21% of its value a month, falling to about 8% after six months. **So a plain "hold N days of cover" engine fails** for a newness-driven shop (it cut buying by 69% and missed Diwali).
 - A sales report alone sees only **64% of stuck stock by value**; a "lots that stopped selling" list from sales alone was **wrong 9 times in 10**. Hence: no lot-level clearance without a stock report.
-- Brand signals, tested at five dates (tips from sales up to a date; outcome = how stock bought afterwards turned out): **fresh share ≥ 65%** left 9–15 points less unsold at every date; low fresh share or high old share left more unsold at 4 of 5. **Trend, discount and margin were inconsistent**, so they never decide a verdict.
-- Seasonality walk-forward (10 month-ends, data only up to each date): next-30-day forecast error fell from **30% (trailing average) to 22%**, mostly in festival months (September 7% vs 38%; Diwali month 29% vs 61%). Ordinary months are noisier and not always better.
+- Brand signals, tested at seven month-end cut-offs (tips from sales up to a date; outcome = how stock bought in the next 60 days turned out; reproduce with `npm run backtest:tips`): **fresh share ≥ 65% and old share < 20%** left 8–17 points less unsold at all seven; **fresh < 45% or old ≥ 20%** left more unsold at six of seven. **Trend, discount and margin were inconsistent** (signs flipped between cut-offs), so they never decide a verdict.
+- Seasonality walk-forward (10 month-ends, data only up to each date; reproduce with `npm run backtest:season`): next-30-day forecast error fell from **30% (trailing average) to 22%**, mostly in festival months: the September forecast was about 30% too high (the trailing average was 38% too low) and the Diwali month about 21% too low (61% too low). Ordinary months are noisier and not always better (March, April and July were worse).
 - "Same weeks last year" is wrong when festivals move (Diwali 20 Oct 2025 vs 8 Nov 2026 made this year's quiet weeks look like last year's lull). Seasons must be anchored to the event.
 - The sample companies recover their built-in seasons to within about 10–20%, always slightly low (the baseline absorbs a little of the festival).
 
@@ -182,3 +182,75 @@ There is **no caching** yet (see Plan.md).
 - Sales-only clearance is by brand, not by lot.
 - Sessions and the login limiter are fine for one process; a multi-process deployment needs shared storage for the limiter.
 - No automated tests yet.
+
+## 13. Generated reference
+
+These blocks are rewritten from the code on every commit by `scripts/docs.ts` (see [CLAUDE.md](CLAUDE.md)); never edit them by hand.
+
+### Source files
+
+<!-- BEGIN GENERATED:modules (do not edit; run `npm run docs:gen`) -->
+| File | What it is (first line of its header comment) |
+|---|---|
+| `scripts/backtest-season.ts` | Walk-forward test of the season model: at each month-end, forecast the next 30 days using ONLY data up to that date, |
+| `scripts/backtest-tips.ts` | Walk-forward test of the purchase-tip signals: at each month-end, compute each brand's signals from sales up to that |
+| `scripts/docs.ts` | Keeps the documentation in step with the code. |
+| `src/calendar.ts` | South Indian retail calendar. |
+| `src/clearance.ts` |  |
+| `src/db.ts` |  |
+| `src/importcli.ts` | Import Quanto files from the command line: |
+| `src/importer.ts` | Loads Quanto files into the database. Each file is read fully (asynchronously) and then written in ONE |
+| `src/pages.ts` | Company pages. The same handlers serve a customer (company taken from the session, never the URL) and an |
+| `src/quanto.ts` | Reads the two Quanto exports a client sends us each month: |
+| `src/reports.ts` | Reports built from imported Quanto data: overview, supplier/brand/section scorecards, and next-cycle buy plan. |
+| `src/seasonality.ts` | Seasonality engine. |
+| `src/seed.ts` | Demo data. Generated purchase lots and their sales are loaded through the SAME functions the Quanto importer uses, |
+| `src/server.ts` |  |
+| `src/tips.ts` | Purchase tips and clearance steps that need ONLY the monthly sales reports (no stock report). |
+<!-- END GENERATED:modules -->
+
+### Routes
+
+<!-- BEGIN GENERATED:routes (do not edit; run `npm run docs:gen`) -->
+Company pages are mounted twice: for a customer at the path shown, and for an admin under `/admin/orgs/:id`.
+
+| Method | Path | Defined in |
+|---|---|---|
+| GET | `[/admin/orgs/:id]/` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/po-tips` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/season` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/suppliers` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/buy-plan` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/clearance` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/imports` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/buy-plan/export` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/clearance/export` | src/pages.ts |
+| POST | `[/admin/orgs/:id]/clearance/apply` | src/pages.ts |
+| POST | `[/admin/orgs/:id]/imports` | src/pages.ts |
+| GET | `/login` | src/server.ts |
+| POST | `/login` | src/server.ts |
+| POST | `/logout` | src/server.ts |
+| GET | `/admin` | src/server.ts |
+| POST | `/admin/orgs` | src/server.ts |
+| POST | `/admin/orgs/:id/region` | src/server.ts |
+| POST | `/admin/users` | src/server.ts |
+| POST | `/admin/users/:id/delete` | src/server.ts |
+<!-- END GENERATED:routes -->
+
+### Tunable constants
+
+<!-- BEGIN GENERATED:constants (do not edit; run `npm run docs:gen`) -->
+| Name | Value | In | Meaning |
+|---|---|---|---|
+| `LADDER` | `{"watchAge":90,"watchIdle":45,"t1Age":180,"t1Idle":90,"t2AfterDays":30,"t3AfterDays":60,"d1":0.2,"d2":0.3}` | clearance.ts | ages, idle days and markdown depths of the clearance ladder |
+| `GST` | `0.05` | clearance.ts | flat tax rate used for price floors until real tax data exists |
+| `MIN_BRAND_SALES / MIN_BRAND_UNITS` | `50000 / 150` | tips.ts | least sales (₹) and pieces before a brand gets a verdict |
+| `FAST_FRESH / FAST_AGED` | `0.65 / 0.2` | tips.ts | Reorder freely: fresh-lot share at least, old-lot share below |
+| `SLOW_FRESH / SLOW_AGED` | `0.45 / 0.2` | tips.ts | Buy carefully: fresh-lot share below, or old-lot share at least |
+| `DEFAULT_COVER` | `75` | reports.ts | default target stock cover in days (a setting on the Buy plan page) |
+| `CYCLE_DAYS` | `30` | reports.ts | length of the buying cycle the plan covers |
+| `TUNE.kPrior` | `0.5` | seasonality.ts | how many occurrences a starting estimate is worth when blending with a shop's own lifts |
+| `PRIORS` | `{"DIWALI":2.3,"PONGAL":1.3,"DASARA":1.14,"AADI":1.06,"MARGAZHI":0.94,"EID":1.08,"BAKRID":1.15,"SCHOOL":1.04,"XMAS":1.03,"TNY":0.96,"GANESH":0.97,"ONAM":1.8,"UGADI":1.15,"VISHU":1.1}` | seasonality.ts | starting whole-shop lift per event (1 = no effect) |
+| `CALENDAR_LAST_YEAR` | `2028` | calendar.ts | last year the lunar festival date table covers |
+| `MAX_ROWS` | `600000` | quanto.ts | most rows accepted in one uploaded file |
+<!-- END GENERATED:constants -->

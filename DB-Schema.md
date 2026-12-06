@@ -241,3 +241,139 @@ These are deliberate shortcuts for the pre-launch phase. Items 1 to 3 should hap
 3. Update the importer's inserts and any `SELECT *` consumers, then this file and `Architecture.md` §5.
 4. Check every new query filters on `org_id`, and add an index only when a real query needs one.
 5. Test on real-scale data (hundreds of thousands of lines): both the result and the time.
+
+## 10. Generated column reference
+
+Read from the live schema on every commit by `scripts/docs.ts`; it must agree with the hand-written sections above. If it does not, the prose is out of date. Never edit this block by hand.
+
+<!-- BEGIN GENERATED:schema (do not edit; run `npm run docs:gen`) -->
+Schema version **4**. 8 tables: `clearance_actions`, `imports`, `lots`, `orgs`, `sales_lines`, `sessions`, `stock_snapshots`, `users`.
+
+#### `clearance_actions`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `id` | INTEGER | yes |  | primary key |
+| `org_id` | INTEGER | no |  | → orgs.id |
+| `stage` | INTEGER | no |  |  |
+| `section` | TEXT | no |  |  |
+| `supplier` | TEXT | no |  |  |
+| `discount` | REAL | yes |  |  |
+| `units` | REAL | no |  |  |
+| `cost` | REAL | no |  |  |
+| `target_cash` | REAL | no |  |  |
+| `applied_on` | TEXT | no |  |  |
+| `applied_by` | TEXT | no |  |  |
+
+#### `imports`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `id` | INTEGER | yes |  | primary key |
+| `org_id` | INTEGER | no |  | → orgs.id |
+| `filename` | TEXT | no |  |  |
+| `kind` | TEXT | yes |  |  |
+| `status` | TEXT | no | 'queued' |  |
+| `rows_read` | INTEGER | no | 0 |  |
+| `rows_loaded` | INTEGER | no | 0 |  |
+| `rows_rejected` | INTEGER | no | 0 |  |
+| `period_from` | TEXT | yes |  |  |
+| `period_to` | TEXT | yes |  |  |
+| `message` | TEXT | yes |  |  |
+| `rejects` | TEXT | yes |  |  |
+| `uploaded_by` | TEXT | no |  |  |
+| `created_at` | INTEGER | no |  |  |
+| `finished_at` | INTEGER | yes |  |  |
+
+#### `lots`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `id` | INTEGER | yes |  | primary key |
+| `org_id` | INTEGER | no |  | → orgs.id |
+| `barcode` | TEXT | no |  |  |
+| `section` | TEXT | no |  |  |
+| `product` | TEXT | no |  |  |
+| `brand` | TEXT | no |  |  |
+| `supplier` | TEXT | no |  |  |
+| `size` | TEXT | yes |  |  |
+| `mrp` | REAL | no |  |  |
+| `cost` | REAL | no |  |  |
+| `qty` | REAL | no | 0 |  |
+| `purchased` | TEXT | no |  |  |
+| `last_sale` | TEXT | yes |  |  |
+| `tier` | INTEGER | no | 0 |  |
+| `tier_since` | TEXT | yes |  |  |
+| `action_id` | INTEGER | yes |  | → clearance_actions.id |
+
+Indexes: `lots_org` (org_id, qty); unique `sqlite_autoindex_lots_1` (org_id, barcode)
+
+#### `orgs`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `id` | INTEGER | yes |  | primary key |
+| `name` | TEXT | no |  |  |
+| `city` | TEXT | yes |  |  |
+| `region` | TEXT | no | 'TN' |  |
+
+#### `sales_lines`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `org_id` | INTEGER | no |  | → orgs.id |
+| `import_id` | INTEGER | no |  |  |
+| `barcode` | TEXT | no |  |  |
+| `day` | TEXT | no |  |  |
+| `bill` | TEXT | yes |  |  |
+| `qty` | REAL | no |  |  |
+| `value` | REAL | no |  |  |
+| `taxable` | REAL | no |  |  |
+| `mrp` | REAL | no |  |  |
+| `cost` | REAL | no |  |  |
+| `section` | TEXT | yes |  |  |
+| `supplier` | TEXT | yes |  |  |
+| `brand` | TEXT | yes |  |  |
+
+Indexes: `sales_org_barcode` (org_id, barcode); `sales_org_day` (org_id, day)
+
+#### `sessions`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `token_hash` | TEXT | yes |  | primary key |
+| `user_id` | INTEGER | no |  | → users.id (on delete cascade) |
+| `csrf` | TEXT | no |  |  |
+| `expires` | INTEGER | no |  |  |
+
+Indexes: unique `sqlite_autoindex_sessions_1` (token_hash)
+
+#### `stock_snapshots`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `org_id` | INTEGER | no |  | primary key, → orgs.id |
+| `snap` | TEXT | no |  | primary key |
+| `lots` | INTEGER | no |  |  |
+| `units` | REAL | no |  |  |
+| `cost` | REAL | no |  |  |
+| `aged_cost` | REAL | no |  |  |
+| `stuck_cost` | REAL | no |  |  |
+| `import_id` | INTEGER | yes |  |  |
+
+Indexes: unique `sqlite_autoindex_stock_snapshots_1` (org_id, snap)
+
+#### `users`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `id` | INTEGER | yes |  | primary key |
+| `org_id` | INTEGER | yes |  | → orgs.id |
+| `email` | TEXT | no |  |  |
+| `name` | TEXT | no |  |  |
+| `role` | TEXT | no |  |  |
+| `pw_hash` | TEXT | no |  |  |
+| `created_at` | INTEGER | no |  |  |
+
+Indexes: unique `sqlite_autoindex_users_1` (email)
+<!-- END GENERATED:schema -->

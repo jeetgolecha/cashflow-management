@@ -4,14 +4,14 @@ export const db = new DatabaseSync(process.env.DB_PATH ?? "data.db");
 db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL");
 
 /** Bump when the schema changes shape. Before launch an old file is simply rebuilt from sample data. */
-const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 4;
 
 const TABLES = [
   "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
   "items", "sales", "sessions", "users", "orgs",
 ];
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS orgs (id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT, region TEXT NOT NULL DEFAULT 'TN');   -- region: TN | KL | KA | AP_TS (selects the festival calendar)
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,

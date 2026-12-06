@@ -1,0 +1,12 @@
+# Changelog
+
+_Generated from `git log` by `npm run docs:gen` on every commit (the newest commit appears after the next one). Do not edit._
+
+| Commit | Date | Change |
+|---|---|---|
+| `b96dfa8` | 2026-12-06 | Add DB-Schema.md: database design |
+| `536fca8` | 2026-12-06 | Add Architecture.md and Plan.md |
+| `e0a2087` | 2026-12-06 | Add monthly sales-only model and South India seasonality engine |
+| `51b02ab` | 2026-12-06 | Add Quanto importer and reports: overview, buy plan, suppliers |
+| `c0637c8` | 2026-12-06 | Add clearance module: markdown ladder, price floors, batch actions |
+| `ee47d25` | 2026-11-28 | Add cashflow dashboard sample with user and admin logins |

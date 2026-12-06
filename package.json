@@ -8,7 +8,12 @@
     "start": "node src/server.ts",
     "dev": "node --watch src/server.ts",
     "reseed": "node src/seed.ts --reset",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "docs:gen": "node scripts/docs.ts gen",
+    "docs:check": "node scripts/docs.ts check",
+    "backtest:season": "node scripts/backtest-season.ts",
+    "backtest:tips": "node scripts/backtest-tips.ts",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "engines": {
     "node": ">=22.18"

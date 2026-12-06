@@ -1,0 +1,15 @@
+#!/bin/sh
+# Keeps the documentation in step with the code on every commit (installed by `npm install` via the "prepare" script).
+#   1. regenerates the generated doc blocks and CHANGELOG.md, and stages them
+#   2. fails if source changed without the document that describes it, if links are broken, or if client data is staged
+#   3. typechecks
+# Bypass ONLY deliberately, and say why in the commit message:   DOCS_SKIP=1 git commit ...
+set -e
+cd "$(git rev-parse --show-toplevel)"
+if [ "$DOCS_SKIP" = "1" ]; then
+  echo "pre-commit: docs check skipped (DOCS_SKIP=1)"
+else
+  node --no-warnings scripts/docs.ts gen --stage
+  node --no-warnings scripts/docs.ts check --staged
+fi
+npm run --silent typecheck
