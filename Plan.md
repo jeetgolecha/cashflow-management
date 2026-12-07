@@ -63,7 +63,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 - **Cash flow page** (`cashflow.ts`): purchases rebuilt from sales + month-end stock (lots method, cross-checked by stock change), bought vs sold by month, stock value and cover, festival-aware notes; the Import page takes the monthly **pair** (two file slots, a month list, and a stock-only "add its stock report" choice); tips ceilings are net of the shelf; the buy plan warns when the stock report is stale.
 - **Quanto importer**: header-matched parsing, sales/stock auto-detect, one-report-per-month rule, replace, reject reasons, import history, CLI for bulk history.
 - **Reports**: overview, supplier/brand/section scorecards, buy plan (open-to-buy), **purchase tips by brand with price ranges**, **clearance** (lot-level ladder with floors, batches, CSV, tracking; brand-level steps when there is no stock report).
-- **Seasonality**: region calendars, learned per-category lifts, forecast, year-on-year; feeds tips ceilings and the buy plan; Season tab.
+- **Seasonality**: region calendars, learned per-category lifts, year-on-year, and a dedicated six-period monthly revenue forecast; feeds tips ceilings and the buy plan.
 - Sample companies through the importer (one with stock, one sales-only).
 - Docs: README, CLAUDE.md/AGENTS.md, this file, Architecture, DB-Schema, Data-Contract, Domain, Evidence, Runbook, generated CHANGELOG; `scripts/docs.ts` and the pre-commit hook keep them in step with the code; `scripts/backtest-*.ts` reproduce the evidence.
 

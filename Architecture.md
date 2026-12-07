@@ -130,6 +130,7 @@ For each brand over the last 6 months: **fresh share** (share of sales from lots
 - Each day belongs to at most one season (nearest festival, else a lull/season window), so overlapping festivals do not both claim the same sales.
 - **Learning**: baseline = centred rolling median (±45 days) of 7-day sales. Event **lift** = sales on the event's days ÷ baseline on those days, per product category (sections are mapped to nine categories by keyword in `categoryOf`). Occurrences are **recency-weighted** (1, 0.5, 0.25, …) and blended with a starting estimate (`PRIORS`, weight `TUNE.kPrior` = 0.5 occurrences); a category is pulled toward the shop's own whole-shop lift.
 - **Forecast** = current deseasonalised level × the season index of each coming day. Other pages use `seasonRatio` (next 30 days vs the last 90, ratio clamped 0.4–3) to rescale recent averages.
+- **Forecast tab**: six calendar-month periods of expected taxable sales (net sales before GST), starting the day after the latest sale. The first can be a partial month. It needs 150 days of sales history and uses this same day-level season-aware forecast; the first 30 days are the period covered by the walk-forward evidence below, and later periods are less certain.
 - **Evolving trends**: normal level vs a year ago, and products and price bands gaining or losing share (needs the same period a year earlier inside the data, about 18 months).
 - **The data decides**: Aadi masam is a textbook lull but was 1.1× (not a lull) for the first client, who runs Aadi offers. Never hard-code a belief about an event's effect when the shop's own history can measure it.
 
@@ -240,6 +241,7 @@ Company pages are mounted twice: for a customer at the path shown, and for an ad
 | GET | `[/admin/orgs/:id]/cash-flow` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/po-tips` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/season` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/forecast` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/suppliers` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/buy-plan` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/clearance` | src/pages.ts |

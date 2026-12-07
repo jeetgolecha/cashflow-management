@@ -20,7 +20,7 @@ import { addDays, calendarCovers, eventNote, isRegion, REGIONS } from "./calenda
 import type { Region } from "./calendar.ts";
 import { audit, flash, safeEqual, takeFlash } from "./security.ts";
 import { inspectXlsx } from "./zipcheck.ts";
-import { buildModel, CATEGORY_NAMES, categoryOf, seasonRatio, upcoming, weeklyView, yearOnYear } from "./seasonality.ts";
+import { buildModel, CATEGORY_NAMES, categoryOf, monthlyRevenueForecast, seasonRatio, upcoming, weeklyView, yearOnYear } from "./seasonality.ts";
 
 const regionOf = (org: Org): Region => (isRegion(org.region) ? org.region : "TN");
 /** The season model for a company plus the date its coming-month figures start from. */
@@ -81,6 +81,11 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
     const learned = [...m.lifts.values()].filter((l) => l.category === "ALL").sort((a, b) => b.seen - a.seen || Math.abs(Math.log(b.lift)) - Math.abs(Math.log(a.lift)));
     res.render("season", { ...common(org, "season"), m, from: sn.from, up, learned, regionName: REGIONS[region], weekly: weeklyView(org.id, m).weeks,
       yoy: m.start ? yearOnYear(org.id, m.end, m.start) : null, yoyLevel: m.yoy(), names: CATEGORY_NAMES, note: eventNote, covers: calendarCovers(sn.from) && calendarCovers(addDays(sn.from, 120)) });
+  });
+
+  page("/forecast", (org, _req, res) => {
+    const sn = seasonFor(org), periods = monthlyRevenueForecast(sn.m), total = periods.reduce((sum, p) => sum + p.revenue, 0);
+    res.render("forecast", { ...common(org, "forecast"), m: sn.m, periods, total, covers: periods.length > 0 && calendarCovers(periods[0].from) && calendarCovers(periods.at(-1)!.to) });
   });
 
   page("/suppliers", (org, req, res) => {

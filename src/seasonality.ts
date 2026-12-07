@@ -204,6 +204,22 @@ export function weeklyView(orgId: number, m: Model, forecastWeeks = 13) {
   return { weeks };
 }
 
+/** Calendar-month net-sales estimates, starting the day after the latest recorded sale. */
+export function monthlyRevenueForecast(m: Model, months = 6) {
+  if (!m.end || !m.enough) return [] as { label: string; from: string; to: string; days: number; partial: boolean; revenue: number }[];
+  const periods: { label: string; from: string; to: string; days: number; partial: boolean; revenue: number }[] = [];
+  let from = addDays(m.end, 1);
+  for (let i = 0; i < months; i++) {
+    const [year, month] = from.split("-").map(Number);
+    const monthEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+    const days = daysBetween(from, monthEnd) + 1;
+    const label = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${from}T00:00:00Z`));
+    periods.push({ label, from, to: monthEnd, days, partial: from.slice(-2) !== "01", revenue: m.forecast("ALL", from, days) });
+    from = addDays(monthEnd, 1);
+  }
+  return periods;
+}
+
 /** What is changing year on year (only once there are 13+ months): products and price bands growing or shrinking. */
 export function yearOnYear(orgId: number, through: string, startOfData: string) {
   const from = addDays(through, -182), pf = addDays(from, -365), pt = addDays(through, -365);

@@ -87,6 +87,7 @@ Heavy buying before a festival is healthy; heavy buying with no festival near is
 - **One action per line**, with the date or condition: "Stock should be on the shelf by 2027-01-02."
 - **State the limit where it applies**: "This doesn't know what is on your shelf." "Seen once; blended with a starting estimate."
 - **Prompts, not verdicts**: a "Buy carefully" tag means *look closer before ordering*, because the tested effect is real but modest.
+- **Revenue forecasts are estimates of taxable sales before GST**, shown by calendar month. The first period may be partial; at least 150 days of sales are needed. The first 30 days have been walk-forward tested on one retailer; longer periods are less certain.
 - **No jargon without the plain version next to it** (cover, sell-through, lift, WAPE are explained on the page or avoided).
 - **Never present an estimate as a measurement.** Starting estimates, one-time lifts and filled-in costs are labelled.
 

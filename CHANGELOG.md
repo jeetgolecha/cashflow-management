@@ -4,6 +4,7 @@ _Generated from `git log` by `npm run docs:gen` on every commit (the newest comm
 
 | Commit | Date | Change |
 |---|---|---|
+| `ee33284` | 2026-12-06 | Security review: fix CSRF bypass, production demo logins, headers and uploads; add Security.md |
 | `7c45ced` | 2026-12-06 | Add Deployment.md: cheapest hosting plan, production must-fixes, compressed backups, scaling steps |
 | `85d07ca` | 2026-12-06 | Monthly pair: sales + month-end stock, Cash flow page rebuilding purchases, stock-aware tips and buy plan |
 | `f012a2a` | 2026-12-06 | Redesign the Import page around one task: which month are you uploading |

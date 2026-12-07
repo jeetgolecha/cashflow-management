@@ -71,7 +71,7 @@ its festival calendar. The **Season** tab and the purchase tips and buy plan use
   Eid depends on moon sighting.
 - `src/seasonality.ts` learns each event's lift per product category from the company's own sales (robust rolling-median
   baseline; recent years weigh more), blends it with a starting estimate until the event has repeated, and forecasts the coming
-  month from the current *deseasonalised* level. Aadi masam, for example, is a lull in the textbook but not for a shop that runs
+  month from the current *deseasonalised* level. The Forecast tab shows six monthly net-sales estimates (the first may be partial) and needs about five months of history. Aadi masam, for example, is a lull in the textbook but not for a shop that runs
   Aadi offers: the data decides.
 - Year on year: normal trading level against a year ago, and products and price bands gaining or losing share (needs ~18 months).
 - Tested walk-forward on one real retailer (10 month-ends, data only up to each date): forecast error for the next 30 days fell from

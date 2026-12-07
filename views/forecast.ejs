@@ -1,0 +1,50 @@
+<%- include('partials/head', { title: 'Revenue forecast · ' + org.name }) %>
+<%
+  const money = n => '₹' + Math.round(n).toLocaleString('en-IN');
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Plan ahead</span>
+      <h1>Revenue forecast</h1>
+      <p><%= org.name %> · estimated net sales, using sales through <%= m.end || '—' %> and the shop's season calendar.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <% if (periods.length) { %>
+    <div class="kpis four">
+      <div class="kpi"><span>Estimated net sales</span><b><%= short(total) %></b><small>across the six periods shown</small></div>
+      <div class="kpi"><span>Next period</span><b><%= short(periods[0].revenue) %></b><small><%= periods[0].label %></small></div>
+      <div class="kpi"><span>Forecast starts</span><b style="font-size:24px"><%= periods[0].from %></b><small>day after the latest recorded sale</small></div>
+      <div class="kpi"><span>Forecast basis</span><b style="font-size:24px">Your sales</b><small>season effects learned from history</small></div>
+    </div>
+    <% } %>
+  </div>
+</section>
+<main class="wrap">
+  <% if (!periods.length) { %>
+    <section class="card empty"><span class="eyebrow dark">Building your forecast</span><h2>Upload about five months of sales</h2>
+      <p>The forecast needs at least 150 days of sales history. It will appear here as your reports build up.</p>
+      <p><a class="btn-sm" href="<%= base %>/imports">Import data →</a></p></section>
+  <% } else { %>
+    <% if (!covers) { %><p class="alert warn">The festival date table does not cover this entire forecast. Estimates after its last listed date will miss any unlisted moving festivals.</p><% } %>
+    <section class="card">
+      <span class="eyebrow dark">Upcoming periods</span><h2>Expected net sales by month</h2>
+      <p class="muted">The first period starts after your latest sale, so it may be a partial month. Later periods are full calendar months.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Period</th><th>Dates covered</th><th class="r">Expected net sales</th></tr></thead>
+        <tbody><% periods.forEach(p => { %>
+          <tr><td><b><%= p.label %></b><% if (p.partial) { %><br><span class="muted small">Partial month · <%= p.days %> days</span><% } %></td><td class="num"><%= p.from %> to <%= p.to %></td><td class="r strong"><%= money(p.revenue) %></td></tr>
+        <% }) %></tbody>
+        <tfoot><tr><th colspan="2">Total across six periods</th><th class="r"><%= money(total) %></th></tr></tfoot>
+      </table></div>
+    </section>
+    <section class="card">
+      <span class="eyebrow dark">How to use this</span><h2>A planning estimate, not a promise</h2>
+      <p>These figures estimate taxable sales before GST. The model uses your recent normal sales level, then adjusts for the seasons in your region and the effect those seasons have had on your shop. Starting estimates are used when your own history has not seen a season enough times.</p>
+      <p class="muted small">The first 30 days of this model were walk-forward tested on one retailer's history (22% WAPE across ten month-end cut-offs). Longer periods are less certain, and ordinary months can be noisy. Use the figures as a guide and adjust for changes the reports cannot know about, such as promotions, closures or a new store.</p>
+      <p><a href="<%= base %>/season">See the season calendar and what your shop has learned →</a></p>
+    </section>
+  <% } %>
+</main>
+<%- include('partials/foot') %>
