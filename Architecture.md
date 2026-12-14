@@ -76,6 +76,8 @@ One process serves everything. There is no queue service, cache, or separate wor
 | `src/retag.ts` | Finds price cuts (same tag and inferred new tag), flags them, measures what sold after, lists what is due; the retag-days setting; a per-company result cache | db, reports, clearance |
 | `src/bundles.ts` | Bundles slow stock with what it is bought with on the same bill; campaign brief | db, reports, clearance, retag |
 | `src/retagbook.ts` | The retagging report as an Excel workbook | retag, bundles |
+| `src/supplierreview.ts` | Supplier review: ranking, money stuck, reorders of slow items, cost creep, like-for-like, brands, new suppliers, supplier groups | db, reports, calendar, retag, tips |
+| `src/supplierbook.ts` | The supplier review as an Excel workbook | supplierreview, retagbook |
 | `src/seed.ts` | Two sample companies, loaded **through the real importer functions** | importer, calendar |
 | `views/`, `public/` | EJS templates; `charts.js` (overview), `season.js` (season chart), `style.css`; `partials/orgnav.ejs` is the page menu (one bar naming the current page that opens a grouped list of every page; `ui.js` closes it on an outside click or Escape) | |
 
@@ -158,6 +160,18 @@ A retag is a price cut on stock already bought. Found two ways:
 ### 7.7 Bundles and campaigns — `bundles.ts`, page `/bundles`
 One streamed pass over the last 12 months of sales, in day and bill order, counts bills per kind of item (section × product) and per pair. Lines paid under `minBundleRate` (₹20) a piece are left out: in a real export these were free gifts and scheme vouchers at ₹0–1, which made false pairs. The campaign price range uses what customers paid (`Value ÷ Qty`), not SALE RATE. A **bundle** pairs a slow kind (in stock at least the agreed days with no sale for as long) with the partner it is most bought with (at least `minBundleBills` bills, lift at least `minBundleLift`, and at least `minBundleShare` of the partner's bills), at up to 30% off and never below the floor. **Campaigns**: the Quanto sales report has no customer, so the page says what to export and gives a brief per slow kind (months it sells best, the price range that sells, what to offer it with).
 
+### 7.8 Supplier review — `supplierreview.ts`, page `/supplier-review`, workbook `/supplier-review/export`
+Built only from the sales and stock reports, per supplier name or per **group** the owner confirms (`supplier_tags`). A lot's **tag** is the sale rate on the first stock report that lists it; **paid** is the bill value; markdown = 1 − paid ÷ tag (lines under ₹20 a piece left out).
+- **Ranking and verdict**: share of cost sold within 60 days of purchase (lots bought 60 to 365 days ago), pulled toward the average for small suppliers as the Suppliers scorecard does; **Grow** / **Review** at 8 points above or below average. This is the only measure that held its sign in the walk-forward test (Evidence 2.9, `npm run backtest:suppliers`). Range (share of lots that sold at all), markdown, margin, old-stock share, cost-to-tag ratio and seasonality (best three months' share of sales, 45% or more = seasonal) are shown but do not decide.
+- **Money stuck**: stock bought 90+ days ago with no sale for 90 days, at cost, per supplier (payments are not in the data; the page says "if you pay within 90 days").
+- **Slow items bought again**: lots bought in the last 6 months while at least ₹25,000 of the same supplier, section, product and brand had been unsold for 90 days.
+- **Cost creep**: same supplier, item, brand and tag price, bought 60+ days apart in the 12 months, cost up 3% or more; extra paid = rise × pieces bought at the higher cost.
+- **Like for like**: unbranded goods by section, product and tag price band; suppliers with ₹25,000 of tag value sold, shown where markdown differs by 5 points or more.
+- **Brands**: a name is a national brand when bought through 3+ businesses or the supplier's name carries it (owner can switch any brand); pieces, share sold on markdown (paid 15%+ under the tag), markdown ₹, margin; Continue / Keep / Review from the tested purchase-tip verdict (Evidence 2.3).
+- **New suppliers**: first purchase in the last 90 days, or back after a year; names linked to existing ones by a distinctive name word or a brand few others supply; cost-to-tag against the median of other suppliers in the same cell; the owner marks the validation form checked (name, note and date kept, audited).
+- **Groups**: suggested from shared distinctive name words or brands supplied by 2–3 names; nothing is grouped until the owner saves it. A group's signals are the sums of its names' parts (`supplierParts` → `combine`), so saving a group recomputes in about 1.5 s instead of re-reading the bills (the base, about 12 s at first client scale, is cached per import).
+- **Not measured** (stated on the page with the export that would add it): delivery on time, ordered versus received, debit notes and quality, payments, credit days, early-payment discounts.
+
 ## 8. Modes
 
 | | Sales only | Sales + stock |
@@ -169,6 +183,7 @@ One streamed pass over the last 12 months of sales, in day and bill order, count
 | Cash flow | page opens but shows only the sold side, with a prompt to upload a month-end stock report | sold **and** bought, stock value and cover (7.5) |
 | Retagging | no cuts (a sales report carries today's price, so cuts need stock reports), with a note saying so; no "due" list, no gone-without-a-sale check | everything in 7.6 (cuts from the second stock report) |
 | Bundles | "bought together" pairs only, with a note | bundles for slow stock and the campaign brief |
+| Supplier review | hidden (route redirects to Purchase tips) | everything in 7.8 |
 
 `hasStock(orgId)` (any stock snapshot exists) switches the mode. Sales-only scorecards would be biased (sold lots look like 100% sell-through), which is why those pages are hidden, not degraded.
 
@@ -186,6 +201,7 @@ Full review, findings and how to re-test: [Security.md](Security.md). Code: `src
 - **Uploads**: `.xlsx` only; `zipcheck.ts` requires a real workbook and refuses archives that would inflate beyond 1.2 GB (300 MB for the in-memory reader); size (80 MB each), file-count (40), request-size (800 MB) and queue (60 per company) limits; a row cap (600,000); a private `0700` staging folder; temp files deleted after import.
 - **Errors and logs**: no stack traces to visitors; a final error handler logs them. Security events are written as `AUDIT {json}` lines to standard output, including `retag_rule_changed` and `retag_report_downloaded` (the retag report names barcodes and flags that may concern staff, so who took a copy is logged).
 - **Retag setting**: `POST /retag/settings` is an ordinary form (CSRF checked globally) and accepts only the listed day counts; the flag chips are built from fixed text, never user text.
+- **Supplier review forms** (`POST /supplier-review/group`, `/brand`, `/check`): ordinary forms (CSRF checked globally), company from the session as everywhere; text is trimmed and capped, and only supplier or brand names present in that company's own `lots` are saved, so one company can't write tags about another's names. Each save is audited (`supplier_group_changed`, `brand_class_changed`, `supplier_checked`), as is `supplier_report_downloaded`. Names are shown through EJS escaping.
 - **Client data never goes in the repository.** Real exports live outside it. Sample data is generated.
 
 ## 10. Evidence behind the design
@@ -229,6 +245,7 @@ These blocks are rewritten from the code on every commit by `scripts/docs.ts` (s
 | File | What it is (first line of its header comment) |
 |---|---|
 | `scripts/backtest-season.ts` | Walk-forward test of the season model: at each month-end, forecast the next 30 days using ONLY data up to that date, |
+| `scripts/backtest-suppliers.ts` | Walk-forward test of supplier signals: at each month-end, score every supplier from data up to that date, then see how stock |
 | `scripts/backtest-tips.ts` | Walk-forward test of the purchase-tip signals: at each month-end, compute each brand's signals from sales up to that |
 | `scripts/docs.ts` | Keeps the documentation in step with the code. |
 | `src/bundles.ts` | Bundles and campaigns for slow stock, from what customers already buy together on one bill. |
@@ -249,6 +266,8 @@ These blocks are rewritten from the code on every commit by `scripts/docs.ts` (s
 | `src/security.ts` | Security helpers kept in one place so they can be read and tested together: headers, cookies, password rules, |
 | `src/seed.ts` | Demo data. Generated purchase lots and their sales are loaded through the SAME functions the Quanto importer uses, |
 | `src/server.ts` |  |
+| `src/supplierbook.ts` | The supplier review as an Excel workbook, to keep each month and share with the owner or a buyer on demand. One sheet per |
+| `src/supplierreview.ts` | Supplier review: ranks suppliers (or the business groups they belong to) on what the uploaded Quanto reports can show, and lists |
 | `src/tips.ts` | Purchase tips and clearance steps that need ONLY the monthly sales reports (no stock report). |
 | `src/zipcheck.ts` | Looks inside an .xlsx (a zip archive) WITHOUT unpacking it, to refuse files that are not workbooks or that would expand |
 <!-- END GENERATED:modules -->
@@ -270,12 +289,17 @@ Company pages are mounted twice: for a customer at the path shown, and for an ad
 | GET | `[/admin/orgs/:id]/clearance` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/retag` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/bundles` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/supplier-review` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/imports` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/buy-plan/export` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/clearance/export` | src/pages.ts |
 | POST | `[/admin/orgs/:id]/clearance/apply` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/retag/export` | src/pages.ts |
 | POST | `[/admin/orgs/:id]/retag/settings` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/supplier-review/export` | src/pages.ts |
+| POST | `[/admin/orgs/:id]/supplier-review/group` | src/pages.ts |
+| POST | `[/admin/orgs/:id]/supplier-review/brand` | src/pages.ts |
+| POST | `[/admin/orgs/:id]/supplier-review/check` | src/pages.ts |
 | POST | `[/admin/orgs/:id]/imports` | src/pages.ts |
 | GET | `/login` | src/server.ts |
 | POST | `/login` | src/server.ts |
@@ -306,4 +330,5 @@ Company pages are mounted twice: for a customer at the path shown, and for an ad
 | `CALENDAR_LAST_YEAR` | `2028` | calendar.ts | last year the lunar festival date table covers |
 | `MAX_ROWS` | `600000` | quanto.ts | most rows accepted in one uploaded file |
 | `RETAG` | `{"minCut":0.05,"minCutRs":10,"after":90,"choices":[60,90,120,150,180],"stillSelling":30,"deepCut":0.4,"quickSale":2,"costMatch":0.02,"minBundleBills":12,"minBundleLift":1.3,"minBundleShare":0.05,"minBundleRate":20}` | retag.ts | what counts as a price cut, the flag thresholds, the default agreed retag days, and the bundle thresholds |
+| `SUPPLIER` | `{"window":365,"minSpend":100000,"st60":60,"aged":180,"dead":90,"reorderGap":90,"reorderLook":180,"reorderMin":25000,"creep":0.03,"creepMinGap":60,"sale":0.15,"peerGap":0.05,"peerMin":25000,"newDays":90,"bands":[300,500,800,1200,2000,3500,6000]}` | supplierreview.ts | supplier review: windows, the ₹ to be ranked, money-stuck and reorder rules, cost-creep and markdown thresholds, price bands |
 <!-- END GENERATED:constants -->

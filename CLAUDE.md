@@ -40,6 +40,7 @@ npm run docs:gen            # regenerate the generated parts of the docs
 npm run docs:check          # what the commit hook runs
 npm run backtest:season     # DB_PATH=... node scripts/backtest-season.ts <orgId> [region]
 npm run backtest:tips       # DB_PATH=... node scripts/backtest-tips.ts <orgId>
+npm run backtest:suppliers  # DB_PATH=... node scripts/backtest-suppliers.ts <orgId>
 ```
 
 Sample logins (generated data only): `admin@demo.test` / `Admin#12345`; `owner@sharma.test` / `Owner#12345` (Tamil Nadu, sales and

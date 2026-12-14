@@ -7,7 +7,7 @@ db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous
 export const SCHEMA_VERSION = 5;
 
 const TABLES = [
-  "stock_lots", "org_settings", "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
+  "supplier_tags", "stock_lots", "org_settings", "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
   "items", "sales", "sessions", "users", "orgs",
 ];
 
@@ -89,6 +89,14 @@ CREATE TABLE IF NOT EXISTS org_settings (
   org_id INTEGER NOT NULL REFERENCES orgs(id), key TEXT NOT NULL, value TEXT NOT NULL,
   PRIMARY KEY (org_id, key)
 );
+-- The owner's few confirmations for the supplier review: which supplier names are one business group (kind 'group', value = group
+-- name), whether a brand is a national brand (kind 'brand', value 'branded' or 'own'), and that a new supplier's validation form was
+-- checked (kind 'checked', value = note). Who and when, for the audit trail.
+CREATE TABLE IF NOT EXISTS supplier_tags (
+  org_id INTEGER NOT NULL REFERENCES orgs(id), kind TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL,
+  by TEXT NOT NULL, at TEXT NOT NULL,
+  PRIMARY KEY (org_id, kind, name)
+) WITHOUT ROWID;
 `;
 
 function migrate() {

@@ -13,7 +13,8 @@
     "docs:check": "node scripts/docs.ts check",
     "backtest:season": "node scripts/backtest-season.ts",
     "backtest:tips": "node scripts/backtest-tips.ts",
-    "prepare": "git config core.hooksPath .githooks || true"
+    "prepare": "git config core.hooksPath .githooks || true",
+    "backtest:suppliers": "node scripts/backtest-suppliers.ts"
   },
   "engines": {
     "node": ">=22.18"

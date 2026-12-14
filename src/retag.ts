@@ -157,10 +157,11 @@ export function newTagRetags(orgId: number) {
   return { pairs, missing, skipped, snaps: snaps.length };
 }
 
-/** Results are kept until the company's data changes (an import, a clearance action, a new retag rule), so a second view or the download is instant. */
+/** Results are kept until the company's data changes (an import, a clearance action, a new retag rule, a supplier group or check), so a second view or the download is instant. */
 const memo = new Map<string, { v: string; value: unknown }>();
-export function cached<T>(orgId: number, name: string, f: () => T): T {
-  const v = JSON.stringify(one("SELECT (SELECT COALESCE(MAX(id),0) || '-' || COALESCE(MAX(finished_at),0) FROM imports WHERE org_id=?) i, (SELECT COALESCE(MAX(id),0) FROM clearance_actions WHERE org_id=?) c, (SELECT group_concat(key || '=' || value) FROM org_settings WHERE org_id=?) s, (SELECT COUNT(*) FROM stock_snapshots WHERE org_id=?) n", orgId, orgId, orgId, orgId));
+export function cached<T>(orgId: number, name: string, f: () => T, o: { tags?: boolean } = {}): T {
+  // supplier tags (groups, brand choices, checks) are part of the key unless the result does not depend on them (o.tags false)
+  const v = JSON.stringify(one(`SELECT (SELECT COALESCE(MAX(id),0) || '-' || COALESCE(MAX(finished_at),0) FROM imports WHERE org_id=?) i, (SELECT COALESCE(MAX(id),0) FROM clearance_actions WHERE org_id=?) c, (SELECT group_concat(key || '=' || value) FROM org_settings WHERE org_id=?) s, (SELECT COUNT(*) FROM stock_snapshots WHERE org_id=?) n${o.tags === false ? ", ? t" : ", (SELECT group_concat(kind || name || '=' || value, ';') FROM supplier_tags WHERE org_id=?) t"}`, orgId, orgId, orgId, orgId, o.tags === false ? 0 : orgId));
   const k = `${orgId}:${name}`, hit = memo.get(k);
   if (hit && hit.v === v) return hit.value as T;
   const value = f(); memo.set(k, { v, value }); return value;

@@ -21,7 +21,7 @@ const git = (...a: string[]) => execFileSync("git", a, { cwd: ROOT, encoding: "u
 export const DOC_MAP: { src: RegExp; docs: string[]; why: string }[] = [
   { src: /^src\/db\.ts$/, docs: ["DB-Schema.md"], why: "the database schema changed" },
   { src: /^src\/(quanto|importer)\.ts$/, docs: ["Data-Contract.md", "Architecture.md"], why: "how files are read or loaded changed" },
-  { src: /^src\/(tips|reports|clearance|seasonality|calendar|retag|bundles)\.ts$/, docs: ["Architecture.md", "Evidence.md", "Domain.md"], why: "an engine or the calendar changed" },
+  { src: /^src\/(tips|reports|clearance|seasonality|calendar|retag|bundles|supplierreview)\.ts$/, docs: ["Architecture.md", "Evidence.md", "Domain.md"], why: "an engine or the calendar changed" },
   { src: /^src\/(pages|server)\.ts$/, docs: ["Architecture.md", "Runbook.md", "Plan.md"], why: "routes, access or security changed" },
 ];
 const FORBIDDEN = /\.(db|db-wal|db-shm|sqlite|sqlite3|xlsx|xls|csv|rar|zip|7z)$/i;   // client exports and databases never go in git
@@ -75,7 +75,7 @@ function modulesMd() {
 }
 
 async function constantsMd() {
-  const [clr, tips, rep, sea, cal, qua, rt] = await Promise.all(["clearance", "tips", "reports", "seasonality", "calendar", "quanto", "retag"].map((m) => import(`../src/${m}.ts`)));
+  const [clr, tips, rep, sea, cal, qua, rt, sup] = await Promise.all(["clearance", "tips", "reports", "seasonality", "calendar", "quanto", "retag", "supplierreview"].map((m) => import(`../src/${m}.ts`)));
   const row = (name: string, v: unknown, where: string, what: string) => `| \`${name}\` | \`${typeof v === "object" ? JSON.stringify(v) : v}\` | ${where} | ${what} |`;
   return ["| Name | Value | In | Meaning |", "|---|---|---|---|",
     row("LADDER", clr.LADDER, "clearance.ts", "ages, idle days and markdown depths of the clearance ladder"),
@@ -89,7 +89,8 @@ async function constantsMd() {
     row("PRIORS", sea.PRIORS, "seasonality.ts", "starting whole-shop lift per event (1 = no effect)"),
     row("CALENDAR_LAST_YEAR", cal.CALENDAR_LAST_YEAR, "calendar.ts", "last year the lunar festival date table covers"),
     row("MAX_ROWS", qua.MAX_ROWS, "quanto.ts", "most rows accepted in one uploaded file"),
-    row("RETAG", rt.RETAG, "retag.ts", "what counts as a price cut, the flag thresholds, the default agreed retag days, and the bundle thresholds")].join("\n");
+    row("RETAG", rt.RETAG, "retag.ts", "what counts as a price cut, the flag thresholds, the default agreed retag days, and the bundle thresholds"),
+    row("SUPPLIER", sup.SUPPLIER, "supplierreview.ts", "supplier review: windows, the ₹ to be ranked, money-stuck and reorder rules, cost-creep and markdown thresholds, price bands")].join("\n");
 }
 
 function changelogMd() {

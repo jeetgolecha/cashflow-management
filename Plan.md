@@ -72,6 +72,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 - **Seasonality**: region calendars, learned per-category lifts, year-on-year, and a dedicated six-period monthly revenue forecast; feeds tips ceilings and the buy plan.
 - **Retagging** (`/retag`, `retag.ts`): every price cut found (same tag, and new tag inferred from consecutive stock reports), red and amber flags for the owner (below cost, cut and sold at once, too early, still selling, very deep, cut again), what sold 7 and 30 days after each cut, patterns by supplier/brand/section/month, what is due under the company's agreed days (a setting: 60 to 180, default 90), stock gone without a sale, and a downloadable Excel report to keep and share.
 - **Bundles and campaigns** (`/bundles`, `bundles.ts`): slow stock paired with what customers buy with it on the same bill; a campaign brief until customer data exists.
+- **Supplier review** (`/supplier-review`, `supplierreview.ts`): ranking by 60-day sell-through (tested, Evidence 2.9) with range, markdown, margin, old stock and season shown; money stuck; slow items bought again; cost creep at the same tag; like-for-like markdown for unbranded goods; brands to continue or review; new suppliers with possible links and a recorded validation check; owner-confirmed supplier groups (`supplier_tags`); Excel report.
 - **Page menu**: one bar naming the current page, opening a grouped list of every page (Money, Buying, Stock and pricing, Your data), with a separate Upload button. Replaces the row of tab buttons that wrapped to three rows on a phone.
 - `stock_lots` (lot-level stock on every stock date) and `org_settings` tables, added without wiping data.
 - Sample companies through the importer (one with stock, one sales-only), now with retags, missing stock and multi-item bills.
@@ -103,6 +104,8 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 13. **Monthly report delivery**: a printable/PDF summary and a WhatsApp/email nudge after each import.
 14. Other billing systems (Tally, Busy, Marg, Vyapar) as additional readers in the style of `quanto.ts`, producing the same typed rows.
 14a. **Customer campaigns**: read a customer-wise sales export (customer mobile per bill), with the shop's consent records, to list the customers who bought each slow kind of item. Treat it as personal data (India's DPDP Act): only customers who agreed to messages, kept per company, never exported in bulk.
+14d. **Supplier review, the parts the data can't show yet**: read the purchase order register (delivery on time, ordered versus received), the debit note / purchase return register (quality, with a penalty for repeats) and the supplier ledger (payments, credit days, early-payment discounts) once the client can export them; add each to the ranking only after it holds up in `backtest:suppliers`.
+14e. **Warm the supplier review and retag caches in the background after an import** (first view is about 12 s at the first client's scale; saving a group is about 1.5 s).
 14b. **Close the loop on retags and bundles**: measure whether bundle offers moved the slow item, and send the owner the monthly red-flag list automatically (email or WhatsApp) instead of waiting for a download.
 14c. **Warm the report cache after an import finishes** (once the queue is empty), so the first view of Retagging is not the slow one.
 
@@ -136,6 +139,8 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 | Production never seeds demo data | The demo passwords are public; a production start must create only the admin named in the environment. |
 | Sample data through the importer | Exercises the real path and keeps the demo honest. |
 | Price cuts are read from stock reports only, and a sales-only company sees none | Real exports showed a bill's SALE RATE is the rate at export time; a cut read from bills would be invented. Saying "upload a stock report" is honest; a wrong list is not. |
+| Supplier verdicts use only 60-day sell-through | It kept its sign at 10 of 10 month-ends on real data (Evidence 2.9); markdown, margin and cost-to-tag did not. The other measures are shown to help a conversation, not to decide it. |
+| Supplier groups and brand class are owner-confirmed, suggested from the data | Names can't prove two firms are one business; a wrong automatic merge would distort every figure. One click per group keeps the owner in charge. |
 | Retag flags are prompts, never accusations | The data does not say who changed a price, and a new-tag match is inferred. The page says "ask who changed it and check the bill". |
 | A cut is due only after the agreed days in stock **and** without a sale | The founder's rule (90 or 120 days, per client); cutting younger or still-selling stock gives margin away for nothing. |
 | Lot-level stock history kept in a new table, added without a schema-version bump | Needed to see cuts between month-ends; `CREATE IF NOT EXISTS` keeps the data already held, so nobody's history is wiped. |

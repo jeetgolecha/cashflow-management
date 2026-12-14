@@ -304,3 +304,14 @@ tr.lvl-red td:first-child { box-shadow: inset 4px 0 0 #e0562a; } tr.lvl-amber td
 .hero::before { background-size: 100% 180px; }
 .hero .wrap:has(.menu[open]) { z-index: 30; }
 table.compact td { padding: 9px 10px; } td.item { min-width: 210px; }
+
+/* supplier review */
+.linkbtn { background: none; border: 0; padding: 0; color: var(--primary-deep); font-weight: 600; cursor: pointer; text-decoration: underline; font: inherit; }
+.linkbtn.small { font-size: 12.5px; }
+form.mini { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 2px 0 0; }
+form.mini input.sm { width: 150px; padding: 6px 10px; font-size: 13px; }
+h3.sub { margin: 22px 0 8px; font-size: 16px; }
+ul.plain { margin: 8px 0 0; padding-left: 20px; line-height: 1.6; } ul.plain li { margin: 6px 0; }
+.groupsug { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: end; padding: 14px 0; border-top: 1px solid var(--line); }
+.groupsug .tick { display: inline-flex; gap: 6px; align-items: center; margin: 0 14px 6px 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.groupsug .formrow input { width: 200px; }

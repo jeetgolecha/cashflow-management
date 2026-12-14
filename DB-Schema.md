@@ -27,7 +27,8 @@ orgs (1) ───< users            admins have org_id = NULL
   ├────< clearance_actions  (one per applied batch)  ◀─────────────┘
   ├────< stock_snapshots    (one summary per stock file)
   ├────< stock_lots         (lot-level stock on every stock date: the history for retag detection)
-  └────< org_settings       (one row per setting a company chose)
+  ├────< org_settings       (one row per setting a company chose)
+  └────< supplier_tags      (the owner's supplier groups, brand choices and new-supplier checks)
 
 users (1) ───< sessions        ON DELETE CASCADE
 ```
@@ -171,6 +172,18 @@ stock file at full scale (827,000 rows for 12 stock files in the scale test). Ad
 EXISTS` adds it to an existing database and keeps the data already held; history fills from the next stock file loaded (reload older stock
 files with the command-line importer to fill it backwards).
 
+### `supplier_tags`: the owner's confirmations for the supplier review
+| Column | Type | Notes |
+|---|---|---|
+| `org_id` | INTEGER NOT NULL → `orgs.id` | part of the key |
+| `kind` | TEXT NOT NULL | `group` (a supplier name belongs to a business group), `brand` (national brand or own label), `checked` (a new supplier's validation form was checked) |
+| `name` | TEXT NOT NULL | the supplier name as billed (`group`, `checked`) or the brand (`brand`) |
+| `value` | TEXT NOT NULL | the group name; `branded` or `own`; the check note with its date |
+| `by`, `at` | TEXT NOT NULL | who saved it and when (also written to the audit log) |
+
+Added without a `SCHEMA_VERSION` bump (`CREATE TABLE IF NOT EXISTS`). Only names present in the company's own `lots` are accepted. Removing a
+row returns the item to the automatic choice.
+
 ### `org_settings`: choices a company made
 | Column | Type | Notes |
 |---|---|---|
@@ -209,10 +222,11 @@ Tracking compares `units` and `cost` here with the **current** `qty` of the lots
 | `stock_snapshots` | `importer.ts` (`saveStock`) | insert or replace |
 | `stock_lots` | `importer.ts` (`saveStock`) | delete that date's rows, then insert, in the stock file's transaction |
 | `org_settings` | `retag.ts` (`setRetagAfter`) | upsert one key |
+| `supplier_tags` | `supplierreview.ts` (`setTag`), from the Supplier review page | upsert or delete one row |
 | `clearance_actions` | `clearance.ts` (`applyBatch`) | insert, in a transaction with the lot updates |
 | sample data | `seed.ts` | companies and users directly; **sales and stock only through the importer functions (`saveSales`, `saveStock`)**; sample clearance actions with SQL that mirrors `applyBatch` |
 
-Reports (`reports.ts`, `tips.ts`, `seasonality.ts`, `retag.ts`, `bundles.ts`) **only read**, apart from `retag.ts` writing the one setting above.
+Reports (`reports.ts`, `tips.ts`, `seasonality.ts`, `retag.ts`, `bundles.ts`, `supplierreview.ts`) **only read**, apart from `retag.ts` writing the one setting above and `supplierreview.ts` writing the owner's supplier tags.
 
 ## 6. Rules the data must obey (invariants)
 
@@ -281,7 +295,7 @@ These are deliberate shortcuts for the pre-launch phase. Items 1 to 3 should hap
 Read from the live schema on every commit by `scripts/docs.ts`; it must agree with the hand-written sections above. If it does not, the prose is out of date. Never edit this block by hand.
 
 <!-- BEGIN GENERATED:schema (do not edit; run `npm run docs:gen`) -->
-Schema version **5**. 10 tables: `clearance_actions`, `imports`, `lots`, `org_settings`, `orgs`, `sales_lines`, `sessions`, `stock_lots`, `stock_snapshots`, `users`.
+Schema version **5**. 11 tables: `clearance_actions`, `imports`, `lots`, `org_settings`, `orgs`, `sales_lines`, `sessions`, `stock_lots`, `stock_snapshots`, `supplier_tags`, `users`.
 
 #### `clearance_actions`
 
@@ -420,6 +434,19 @@ Indexes: unique `sqlite_autoindex_stock_lots_1` (org_id, snap, barcode)
 | `import_id` | INTEGER | yes |  |  |
 
 Indexes: unique `sqlite_autoindex_stock_snapshots_1` (org_id, snap)
+
+#### `supplier_tags`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `org_id` | INTEGER | no |  | primary key, → orgs.id |
+| `kind` | TEXT | no |  | primary key |
+| `name` | TEXT | no |  | primary key |
+| `value` | TEXT | no |  |  |
+| `by` | TEXT | no |  |  |
+| `at` | TEXT | no |  |  |
+
+Indexes: unique `sqlite_autoindex_supplier_tags_1` (org_id, kind, name)
 
 #### `users`
 

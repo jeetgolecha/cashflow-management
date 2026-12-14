@@ -137,6 +137,31 @@ client's own knowledge yet**; do that before quoting them.
 - Bundles use co-occurrence on real bills, but whether a bundle offer **moves** the slow item has not been measured. Track sales of
   bundled items after an offer before claiming a recovery figure.
 
+### 2.9 Supplier signals (`scripts/backtest-suppliers.ts`, `npm run backtest:suppliers`, December 2026)
+At ten month-ends (October 2025 to July 2026) on the first client's export, every supplier name with ₹1 lakh bought in the prior 12
+months was scored from data up to that date only; the outcome was the share of the cost it supplied in the next 60 days still unsold in
+the latest stock report. Difference in unsold share (percentage points), suppliers **with** the signal minus **without** (top or
+bottom third at that date):
+
+| Signal | Oct | Nov | Dec | Jan | Feb | Mar | Apr | May | Jun | Jul | Reading |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| **slow 60-day sell-through** | +10 | +2 | +10 | +12 | +12 | +9 | +16 | +24 | +4 | +13 | **worse at 10 of 10** |
+| **fast 60-day sell-through** | −9 | −2 | −10 | −11 | −11 | −11 | −12 | −15 | −7 | −17 | **better at 10 of 10** |
+| narrow range (few of its lots sell) | −6 | +1 | +4 | +10 | +15 | +4 | +7 | +12 | +8 | +8 | worse at 9 of 10 |
+| high old-stock share | −4 | −3 | +2 | +1 | +8 | +5 | +1 | +7 | +7 | +2 | weak |
+| deep markdown | +8 | +1 | −5 | −5 | −3 | −2 | −8 | −6 | −2 | −3 | unstable (mostly *better*) |
+| low margin | +4 | −3 | +1 | +1 | +1 | 0 | −6 | −4 | +3 | −6 | unstable |
+| low cost-to-tag ratio | +10 | +3 | 0 | 0 | 0 | +2 | +11 | +9 | −1 | +8 | unstable |
+| seasonal (best 3 months ≥ top third) | n/a | n/a | n/a | n/a | n/a | n/a | −6 | −8 | −2 | −9 | too few cut-offs |
+
+**Consequence**: the Supplier review's Grow / Review verdict uses 60-day sell-through only (as the Suppliers scorecard does); "only a
+few of its items sell" is given as a reason; markdown, margin, cost-to-tag, old stock and season are shown, never decide. A supplier
+that gives a fat margin (low cost-to-tag) did not sell better; if anything worse. On the same export the page ranked 262 of 1,132
+supplier names (73 Grow, 89 Review; average 49% sold within 60 days), found ₹1.12 crore in goods unsold for 90 days, ₹69.6 lakh of
+slow items bought again (41 items, six months), ₹0.9 lakh paid extra through cost creep at the same tag (166 items) and 128 new or
+returning suppliers. Supplier groups were **not** applied in the test, so it does not depend on anyone's tagging. Not yet checked with
+the client: whether the suggested groups and new-supplier links are right.
+
 ## 3. Things that were tried and failed (so they are not tried again)
 
 | Idea | Why it failed |

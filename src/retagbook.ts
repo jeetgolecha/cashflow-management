@@ -9,12 +9,12 @@ import type { dueForRetag, findRetags, Group, retagSummary } from "./retag.ts";
 import type { bundlesAndCampaigns } from "./bundles.ts";
 import { itemName } from "./bundles.ts";
 
-const AMBER = "FFF2AC3C", INK = "FF111111", GREY = "FF8A8D8D", RED = "FFB02A00";
-const RS = '[>=10000000]"₹"##\\,##\\,##\\,##0;[>=100000]"₹"##\\,##\\,##0;"₹"##,##0';
-const PCT = "0%";
+export const AMBER = "FFF2AC3C", INK = "FF111111", GREY = "FF8A8D8D", RED = "FFB02A00";
+export const RS = '[>=10000000]"₹"##\\,##\\,##\\,##0;[>=100000]"₹"##\\,##\\,##0;"₹"##,##0';
+export const PCT = "0%";
 
-type Col = { h: string; w: number; f?: string };
-function table(wb: ExcelJS.Workbook, name: string, title: string, note: string, cols: Col[], rows: (string | number | null)[][], tint?: (r: number) => string | null) {
+export type Col = { h: string; w: number; f?: string };
+export function table(wb: ExcelJS.Workbook, name: string, title: string, note: string, cols: Col[], rows: (string | number | null)[][], tint?: (r: number) => string | null) {
   const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 4 }] });
   ws.getCell("A1").value = title; ws.getCell("A1").font = { bold: true, size: 14 };
   ws.getCell("A2").value = note; ws.getCell("A2").font = { color: { argb: GREY } };

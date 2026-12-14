@@ -18,6 +18,8 @@ import { cashflow } from "./cashflow.ts";
 import { cached, dueForRetag, findRetags, FLAGS, RETAG, retagPatterns, retagSummary, setRetagAfter } from "./retag.ts";
 import { retagWorkbook } from "./retagbook.ts";
 import { bundlesAndCampaigns, itemName } from "./bundles.ts";
+import { band, setTag, SUPPLIER, supplierBase, supplierReview } from "./supplierreview.ts";
+import { supplierWorkbook } from "./supplierbook.ts";
 import { purchaseTips, runDown } from "./tips.ts";
 import { addDays, calendarCovers, eventNote, isRegion, REGIONS } from "./calendar.ts";
 import type { Region } from "./calendar.ts";
@@ -166,6 +168,54 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
     res.redirect(`${base(org)}/retag`);
   });
   page("/bundles", (org, _req, res) => res.render("bundles", { ...common(org, "bundles"), b: bundleData(org), itemName, rule: RETAG }));
+
+  // ---- supplier review: ranking, money stuck, reorders, cost creep, like-for-like, brands, new suppliers, groups ----
+  const reviewData = (org: Org) => cached(org.id, "suppliers", () => supplierReview(org.id, cached(org.id, "supplier-base", () => supplierBase(org.id), { tags: false })));
+  page("/supplier-review", (org, req, res) => {
+    if (!hasStock(org.id)) return void res.redirect(`${base(org)}/po-tips`);
+    const show = ["all", "grow", "review"].includes(String(req.query.show)) ? String(req.query.show) : "all";
+    res.render("supplierreview", { ...common(org, "supplier-review"), r: reviewData(org), show, rule: SUPPLIER, band, msg: takeFlash(res).msg });
+  });
+  app.get(prefix + "/supplier-review/export", requireLogin, guard, async (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    if (!hasStock(org.id)) return void res.redirect(`${base(org)}/po-tips`);
+    const r = reviewData(org), book = await supplierWorkbook(org.name, r);
+    audit("supplier_report_downloaded", req, { org: org.id, by: res.locals.auth.email });
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="supplier-review-${r.asOf}.xlsx"`);
+    res.send(book);
+  });
+  // the owner's confirmations: one business group for several supplier names, brand class, a new supplier's form checked
+  const text = (v: unknown, max = 80) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "");
+  const list = (v: unknown) => (Array.isArray(v) ? v : v === undefined ? [] : [v]).map((x) => text(x, 120)).filter(Boolean).slice(0, 12);
+  const known = (orgId: number, names: string[]) => { const ok = new Set(all<{ supplier: string }>("SELECT DISTINCT supplier FROM lots WHERE org_id=? AND supplier IN (SELECT value FROM json_each(?))", orgId, JSON.stringify(names)).map((r) => r.supplier)); return names.filter((n) => ok.has(n)); };
+  app.post(prefix + "/supplier-review/group", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    const by = res.locals.auth.email, name = text(req.body.name).toUpperCase(), names = known(org.id, list(req.body.s));
+    if (req.body.remove) { for (const n of names) setTag(org.id, "group", n, null, by); flash(res, "msg", `Removed ${names.length} name${names.length === 1 ? "" : "s"} from their group.`); }
+    else if (name && names.length >= 2) { for (const n of names) setTag(org.id, "group", n, name, by); flash(res, "msg", `Saved: ${names.length} supplier names are now studied together as ${name}.`); }
+    else flash(res, "msg", "Tick at least two supplier names and give the group a name.");
+    audit("supplier_group_changed", req, { org: org.id, by, group: name || null, names, removed: !!req.body.remove });
+    res.redirect(`${base(org)}/supplier-review#groups`);
+  });
+  app.post(prefix + "/supplier-review/brand", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    const brand = text(req.body.brand, 120), v = ["branded", "own", ""].includes(String(req.body.v)) ? String(req.body.v) : null;
+    const exists = !!one("SELECT 1 FROM lots WHERE org_id=? AND brand=? LIMIT 1", org.id, brand);
+    if (exists && v !== null) setTag(org.id, "brand", brand, v || null, res.locals.auth.email);
+    audit("brand_class_changed", req, { org: org.id, by: res.locals.auth.email, brand, to: v });
+    flash(res, "msg", exists && v !== null ? `Saved: ${brand} is ${v === "branded" ? "a national brand" : v === "own" ? "a supplier's own label" : "back to the automatic choice"}.` : "That brand is not in your data.");
+    res.redirect(`${base(org)}/supplier-review#brands`);
+  });
+  app.post(prefix + "/supplier-review/check", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    const name = text(req.body.name, 120), note = text(req.body.note, 160), undo = !!req.body.undo;
+    const exists = !!one("SELECT 1 FROM lots WHERE org_id=? AND supplier=? LIMIT 1", org.id, name) || !!one("SELECT 1 FROM supplier_tags WHERE org_id=? AND kind='group' AND value=? LIMIT 1", org.id, name);
+    if (exists) setTag(org.id, "checked", name, undo ? null : `${note || "Validation form checked"} (${new Date().toISOString().slice(0, 10)})`, res.locals.auth.email);
+    audit("supplier_checked", req, { org: org.id, by: res.locals.auth.email, supplier: name, undo });
+    flash(res, "msg", exists ? (undo ? `Cleared the check on ${name}.` : `Recorded: ${name}'s validation form was checked.`) : "That supplier is not in your data.");
+    res.redirect(`${base(org)}/supplier-review#new`);
+  });
 
   // ---- imports ----
   const monthOk = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);

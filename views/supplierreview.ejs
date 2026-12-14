@@ -1,0 +1,143 @@
+<%- include('partials/head', { title: 'Supplier review · ' + org.name }) %>
+<%
+  const tag = { Grow: 'v-scaleup', Keep: 'v-hold', Review: 'v-cutback', 'Too little data': '', Continue: 'v-scaleup' };
+  const rows = r.rows.filter(x => show === 'all' || (show === 'grow' ? x.verdict === 'Grow' : x.verdict === 'Review'));
+  const md = (x) => x === null || x === undefined ? '—' : pct(Math.max(0, x), 0);
+  const brandsShown = r.brands.filter(b => b.sales >= 50000);
+  const reviewN = r.rows.filter(x => x.verdict === 'Review').length, growN = r.rows.filter(x => x.verdict === 'Grow').length;
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Supplier review</span>
+      <h1>Whom to buy from</h1>
+      <p><%= org.name %> · every supplier ranked on how fast its goods sell, with what to act on: money stuck, slow items bought again, costs creeping up, and new names to check. Data through <%= r.asOf %>.</p>
+      <div class="hero-actions"><a class="btn-light" href="<%= base %>/supplier-review/export">Download the full report (Excel)</a><a class="btn-light" href="<%= base %>/suppliers">Simple scorecard →</a></div>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <div class="kpis four">
+      <div class="kpi"><span>Suppliers ranked</span><b><%= num(r.totals.ranked) %></b><small><%= growN %> to grow · <%= reviewN %> to review · of <%= num(r.totals.suppliers) %> names</small></div>
+      <div class="kpi bad"><span>Money stuck in unsold goods</span><b><%= short(r.totals.dead) %></b><small>at cost, no sale for 90 days or more</small></div>
+      <div class="kpi"><span>Slow items bought again</span><b><%= short(r.totals.reordered) %></b><small><%= r.reorders.length %> items, last 6 months</small></div>
+      <div class="kpi"><span>New suppliers to check</span><b><%= num(r.newSup.filter(x => !x.checked).length) %></b><small>first bought in the last 90 days, or back after a year</small></div>
+    </div>
+  </div>
+</section>
+<main class="wrap">
+<% if (msg) { %><p class="alert ok"><%= msg %></p><% } %>
+
+<section class="card">
+  <span class="eyebrow dark">Ranking</span><h2>Suppliers, fastest-selling first</h2>
+  <div class="pillbar">
+    <a class="<%= show === 'all' ? 'on' : '' %>" href="<%= base %>/supplier-review">All</a>
+    <a class="<%= show === 'grow' ? 'on' : '' %>" href="<%= base %>/supplier-review?show=grow">Grow (<%= growN %>)</a>
+    <a class="<%= show === 'review' ? 'on' : '' %>" href="<%= base %>/supplier-review?show=review">Review (<%= reviewN %>)</a>
+  </div>
+  <p class="muted">On average <b><%= pct(r.avg, 0) %></b> of what you buy sells within 60 days. A supplier is <b>Grow</b> or <b>Review</b> when it is 8 points or more above or below that, after allowing for how little it may have sold. This is the one measure that held up when tested on your past buying. The other columns help you talk to the supplier, but don't decide the verdict. Suppliers you mark as one group are ranked together.</p>
+  <div class="scroll"><table class="compact">
+    <thead><tr><th>#</th><th>Supplier</th><th>Verdict</th><th class="r">Bought, 12 mo</th><th class="r">Sold in 60 days</th><th class="r">Items that sold</th><th class="r">Markdown</th><th class="r">Margin</th><th class="r">Old stock</th><th class="r">Unsold 90+ days</th><th>Season</th></tr></thead>
+    <tbody><% rows.slice(0, 80).forEach((x) => { %>
+      <tr><td class="muted small"><%= r.rows.indexOf(x) + 1 %></td>
+        <td class="item"><%= x.name %><% if (x.members.length > 1) { %><div class="muted small">group: <%= x.members.join(', ') %></div><% } %><% if (x.reasons.length) { %><div class="muted small"><%= x.reasons.join('; ') %></div><% } %></td>
+        <td><span class="tag <%= tag[x.verdict] %>"><%= x.verdict %></span></td>
+        <td class="r"><%= short(x.bought) %></td><td class="r"><span class="strong"><%= pct(x.sellThrough60, 0) %></span></td>
+        <td class="r"><%= pct(x.range, 0) %></td><td class="r"><%= md(x.markdown) %></td><td class="r"><%= pct(x.margin, 0) %></td>
+        <td class="r"><%= pct(x.agedShare, 0) %></td><td class="r"><%= x.dead ? short(x.dead) : '—' %></td>
+        <td class="small"><%= x.concentration === null ? '—' : x.seasonal ? 'Seasonal: ' + x.best.join(', ') : 'All year' %></td></tr>
+    <% }) %></tbody></table></div>
+  <p class="muted small">Showing <%= Math.min(rows.length, 80) %> of <%= rows.length %>; the Excel report has all of them. <b>Items that sold</b>: share of its lots that sold at least one piece (low means only a few designs sell). <b>Markdown</b>: how far under the tag its goods sold. <b>Old stock</b>: share of its stock older than 180 days. <b>Season</b>: "Seasonal" when three months carry 45% or more of its sales, with its two best months, so you can stock it ahead of them. Only suppliers with ₹1 lakh or more bought in 12 months are ranked.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Cash</span><h2>Money stuck in goods that are not selling</h2>
+  <p>Stock bought 90 days ago or more that has not sold in 90 days. If you pay suppliers within 90 days, this money has already left the business and is sitting on the shelf. <b><%= short(r.totals.dead) %></b> in all. Ask the top names for a return or exchange before buying more from them.</p>
+  <% if (r.stuck.length) { %><div class="scroll"><table class="compact"><thead><tr><th>Supplier</th><th class="r">Unsold 90+ days</th><th class="r">Pieces</th><th class="r">All its stock</th><th class="r">Share stuck</th></tr></thead><tbody>
+    <% r.stuck.slice(0, 15).forEach(x => { %><tr><td class="item"><%= x.name %></td><td class="r strong"><%= short(x.dead) %></td><td class="r"><%= num(x.pieces) %></td><td class="r"><%= short(x.stock) %></td><td class="r"><%= pct(x.stock ? x.dead / x.stock : null, 0) %></td></tr><% }) %>
+  </tbody></table></div><% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Watch</span><h2>Slow items bought again</h2>
+  <p>In the last 6 months, these items were bought again from the same supplier while at least ₹25,000 of the same item (same section, product and brand) had not sold for 90 days. Ask who placed the order and why.</p>
+  <% if (!r.reorders.length) { %><p class="muted">None found.</p><% } else { %><div class="scroll"><table class="compact"><thead><tr><th>Item</th><th>Supplier</th><th>Reordered on</th><th class="r">Reordered</th><th class="r">Unsold then</th><th class="r">Reorder sold so far</th></tr></thead><tbody>
+    <% r.reorders.slice(0, 15).forEach(x => { %><tr><td class="item"><%= x.product %> · <%= x.brand %><div class="muted small"><%= x.section %></div></td><td class="small"><%= x.supplier %></td><td class="small num"><%= x.on %></td><td class="r"><%= short(x.reordered) %></td><td class="r strong"><%= short(x.stuckThen) %><div class="muted small"><%= num(x.stuckPieces) %> pcs</div></td><td class="r"><%= pct(x.soldShare, 0) %></td></tr><% }) %>
+  </tbody></table></div><% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Prices</span><h2>Paying more for the same item</h2>
+  <p>The same item from the same supplier, at the same tag price, bought at a higher cost later in the year: your margin shrinks quietly. <b><%= short(r.totals.creepExtra) %></b> paid extra in 12 months across <%= r.creep.length %> items. Check each rise was agreed.</p>
+  <% if (r.creep.length) { %><div class="scroll"><table class="compact"><thead><tr><th>Item</th><th>Supplier</th><th class="r">Tag</th><th class="r">Cost then</th><th class="r">Cost now</th><th class="r">Rise</th><th class="r">Extra paid</th></tr></thead><tbody>
+    <% r.creep.slice(0, 15).forEach(x => { %><tr><td class="item"><%= x.product %> · <%= x.brand %><div class="muted small"><%= x.section %></div></td><td class="small"><%= x.supplier %></td><td class="r"><%= money(x.tag) %></td><td class="r"><%= money(x.firstCost) %><div class="muted small"><%= x.firstOn %></div></td><td class="r"><%= money(x.lastCost) %><div class="muted small"><%= x.lastOn %></div></td><td class="r strong"><%= pct(x.rise, 0) %></td><td class="r"><%= money(x.extra) %></td></tr><% }) %>
+  </tbody></table></div><% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Like for like</span><h2>Unbranded goods: which supplier needs the least markdown</h2>
+  <p>The same kind of item in the same tag price band, from different suppliers. A supplier whose goods sell closer to the tag gives you more margin for the same shelf. Branded goods are left out, since brands set their own prices and offers. Showing the <%= Math.min(8, r.like.length) %> biggest comparisons where suppliers differ by 5 points or more.</p>
+  <% r.like.slice(0, 8).forEach(c => { const rs = c.rows.length > 6 ? [...c.rows.slice(0, 3), ...c.rows.slice(-3)] : c.rows; %>
+    <h3 class="sub"><%= c.product %> <span class="muted small"><%= c.section %> · tag <%= c.band %> · <%= c.rows.length %> suppliers</span></h3>
+    <div class="scroll"><table class="compact"><thead><tr><th>Supplier</th><th class="r">Markdown</th><th class="r">Sold on markdown</th><th class="r">Margin</th><th class="r">Pieces sold</th></tr></thead><tbody>
+      <% rs.forEach((x, i) => { %><tr><td class="item"><%= x.name %><%= i === 0 ? ' · least markdown' : i === rs.length - 1 ? ' · most markdown' : '' %></td><td class="r strong"><%= md(x.markdown) %></td><td class="r"><%= pct(x.onSale, 0) %></td><td class="r"><%= pct(x.margin, 0) %></td><td class="r"><%= num(x.pieces) %></td></tr><% }) %>
+    </tbody></table></div>
+  <% }) %>
+  <p class="muted small"><b>Sold on markdown</b>: pieces paid for 15% or more under the tag (end-of-season sale or counter discount). The Excel report has every comparison and every supplier.</p>
+</section>
+
+<section class="card" id="brands">
+  <span class="eyebrow dark">Brands</span><h2>Branded goods: continue or drop</h2>
+  <p>For each national brand: what it sold in 12 months, how much of it sold only on markdown, and the markdown you gave. <b>Continue / Keep / Review</b> comes from the purchase-tip test that held up on your history (how fast the brand's new stock sells and how much stays old). A brand that sells mostly on markdown is earning you less than its tag suggests.</p>
+  <div class="scroll"><table class="compact"><thead><tr><th>Brand</th><th class="r">Sales</th><th class="r">Pieces</th><th class="r">Sold on markdown</th><th class="r">Markdown given</th><th class="r">Margin</th><th class="r">Sold in 60 days</th><th class="r">Stock</th><th>Verdict</th><th></th></tr></thead><tbody>
+    <% brandsShown.slice(0, 30).forEach(b => { %><tr><td class="item"><%= b.brand %><div class="muted small">via <%= b.suppliers.slice(0, 3).join(', ') %><%= b.suppliers.length > 3 ? ' +' + (b.suppliers.length - 3) : '' %></div></td>
+      <td class="r"><%= short(b.sales) %></td><td class="r"><%= num(b.pieces) %></td><td class="r strong"><%= pct(b.onSaleShare, 0) %></td><td class="r"><%= short(b.markdownRs) %></td><td class="r"><%= pct(b.margin, 0) %></td><td class="r"><%= pct(b.sellThrough60, 0) %></td><td class="r"><%= short(b.stock) %></td>
+      <td><span class="tag <%= tag[b.verdict] || '' %>"><%= b.verdict %></span></td>
+      <td><form method="post" action="<%= base %>/supplier-review/brand" class="mini"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="brand" value="<%= b.brand %>"><input type="hidden" name="v" value="<%= b.overridden ? '' : 'own' %>"><button class="linkbtn small"><%= b.overridden ? 'Undo' : 'Not a brand' %></button></form></td></tr><% }) %>
+  </tbody></table></div>
+  <p class="muted small">A name counts as a national brand when you buy it through three or more businesses, or the supplier carries the brand's name (the maker itself). <%= num(r.ownBrands) %> other names are treated as suppliers' own labels and compared like for like above. Click "Not a brand" to move one across.</p>
+  <form method="post" action="<%= base %>/supplier-review/brand" class="formrow"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="v" value="branded">
+    <label>Treat as a national brand <input name="brand" placeholder="Brand exactly as in Quanto" maxlength="120"></label><button class="primary sm">Save</button></form>
+</section>
+
+<section class="card" id="new">
+  <span class="eyebrow dark">Controls</span><h2>New suppliers to check</h2>
+  <p>Suppliers first bought from in the last 90 days, or back after a year away. Check each against its vendor validation form before more orders go to it. Two things in the data deserve a question: a name that <b>looks linked</b> to an existing supplier (a new name for the same business), and a supplier that <b>charges more</b> than others for the same kind of item at the same tag price.</p>
+  <% if (!r.newSup.length) { %><p class="muted">No new suppliers in the last 90 days.</p><% } else { %><div class="scroll"><table class="compact"><thead><tr><th>Supplier</th><th>First bought</th><th class="r">Bought</th><th class="r">Sold so far</th><th class="r">Cost vs others</th><th>Looks linked to</th><th>Form checked</th></tr></thead><tbody>
+    <% r.newSup.slice(0, 20).forEach(x => { %><tr><td class="item"><%= x.name %><div class="muted small"><%= x.kind %> · <%= x.sections.join(', ') %></div></td><td class="small num"><%= x.first %></td><td class="r"><%= short(x.bought) %></td><td class="r"><%= pct(x.soldShare, 0) %></td>
+      <td class="r <%= x.dearer !== null && x.dearer > 0.03 ? 'strong' : '' %>"><%= x.dearer === null ? '—' : (x.dearer > 0.005 ? '+' + (x.dearer * 100).toFixed(1) + ' pts dearer' : x.dearer < -0.005 ? (x.dearer * 100).toFixed(1) + ' pts cheaper' : 'same') %></td>
+      <td class="small"><%= x.linked.length ? x.linked.map(l => l.name + ' (' + l.why + ')').join('; ') : '—' %></td>
+      <td><% if (x.checked) { %><span class="chip ok">Checked</span><div class="muted small"><%= x.checked %></div><form method="post" action="<%= base %>/supplier-review/check" class="mini"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="name" value="<%= x.name %>"><input type="hidden" name="undo" value="1"><button class="linkbtn small">Undo</button></form>
+        <% } else { %><form method="post" action="<%= base %>/supplier-review/check" class="mini"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="name" value="<%= x.name %>"><input name="note" placeholder="Checked by, note" maxlength="160" class="sm"><button class="primary sm">Mark checked</button></form><% } %></td></tr><% }) %>
+  </tbody></table></div>
+  <p class="muted small">"Cost vs others": its purchase rate as a share of the tag price, against the middle of other suppliers for the same section, product and tag band (points of the tag price). Showing <%= Math.min(20, r.newSup.length) %> of <%= r.newSup.length %>, largest first; the Excel report lists all.</p><% } %>
+</section>
+
+<section class="card" id="groups">
+  <span class="eyebrow dark">Groups</span><h2>Supplier names that belong to one business</h2>
+  <p>One business often bills under several names. Studied separately, each name looks small; together they may be your biggest supplier, or your slowest. Below are names that share a distinctive word or a brand few others supply. Tick the ones that really are one business, name the group, and save. Every report on this page then counts them together.</p>
+  <% if (r.groups.length) { %><h3 class="sub">Your groups</h3><div class="scroll"><table class="compact"><tbody>
+    <% r.groups.forEach(g => { %><tr><td class="item"><b><%= g.name %></b></td><td class="small"><%= g.members.join(', ') %></td><td><form method="post" action="<%= base %>/supplier-review/group" class="mini"><input type="hidden" name="_csrf" value="<%= csrf %>"><% g.members.forEach(m => { %><input type="hidden" name="s" value="<%= m %>"><% }) %><input type="hidden" name="remove" value="1"><button class="linkbtn small">Ungroup</button></form></td></tr><% }) %>
+  </tbody></table></div><% } %>
+  <h3 class="sub">Suggested (<%= r.suggest.length %>)</h3>
+  <% r.suggest.slice(0, 12).forEach(x => { %>
+    <form method="post" action="<%= base %>/supplier-review/group" class="groupsug"><input type="hidden" name="_csrf" value="<%= csrf %>">
+      <div><% x.suppliers.forEach(s => { %><label class="tick"><input type="checkbox" name="s" value="<%= s %>" checked> <%= s %></label><% }) %>
+        <div class="muted small"><%= short(x.spend) %> bought in 12 months · <%= x.reasons.join(', ') %></div></div>
+      <div class="formrow"><input name="name" value="<%= x.name %>" maxlength="80" aria-label="Group name"><button class="primary sm">Save as one group</button></div>
+    </form>
+  <% }) %>
+  <p class="muted small">Suggestions are only a starting point: two firms can share a word by chance. Nothing is grouped until you save it.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Not in your reports yet</span><h2>What this page can't measure, and what would add it</h2>
+  <p>Quanto's sales and stock reports don't carry these, so they are left out rather than guessed. Each needs one more export a month:</p>
+  <ul class="plain">
+    <li><b>Delivery on time</b> and <b>ordered versus received</b> (short or excess supply): the purchase order register with order dates, due dates and quantities, matched to the goods-received (purchase) register.</li>
+    <li><b>Quality problems</b>: the debit note or purchase-return register with a reason. Repeat debit notes would then cost a supplier points in the ranking.</li>
+    <li><b>Payments, credit days and early-payment discounts</b>: the supplier ledger or payment register. That would turn "money stuck" into money actually paid out, and show who gives better credit.</li>
+    <li><b>Vendor validation forms</b> live outside Quanto; mark each new supplier as checked above, so it is recorded with your name and the date.</li>
+  </ul>
+</section>
+</main>
+<%- include('partials/foot') %>
