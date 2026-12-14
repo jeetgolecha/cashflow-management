@@ -19,6 +19,17 @@ what to buy (only items that are moving), and which brands earn their shelf spac
 | [Deployment.md](Deployment.md) | cheapest way to host it, what must be fixed first, backups and compression, how it scales (not built yet) |
 | [CHANGELOG.md](CHANGELOG.md) | generated from git history |
 
+## How we build (read this first)
+
+**Build from first principles, and always from the shop owner's side of the screen.** Before adding a page, a column or a step, ask:
+what does the owner need to *do* next, what is the least they must give us to get there, and what would confuse or slow them down?
+Start from the problem (cash stuck in stock, margin lost to markdowns), not from a feature list or how other tools do it.
+
+- **Keep the flow lean**: the owner's job is one upload a month (sales plus month-end stock). Everything else is worked out from that.
+  Do not add an input, a form or a setting unless the result is clearly worth the effort it costs the owner.
+- **Every screen ends in an action** in plain words, with the limit stated where there is one.
+- **Never make the owner do our work**: if the data can answer it, compute it; if it can't, say what is missing once, simply.
+
 A git hook (installed by `npm install`) regenerates the generated parts of the docs on every commit and blocks commits that leave
 the docs behind or include client data files.
 

@@ -82,6 +82,7 @@ items out, add what you discovered. The next agent starts from those lists.
 
 ## 5. Working style
 
+- **Build from first principles and from the shop owner's standpoint** (README, "How we build"): keep their flow lean, one upload a month; add no input or step unless it clearly pays for itself.
 - Smallest change that does the job; follow the layering in `Architecture.md` section 4 (parse, load, compute, format).
 - Tunable numbers live in named exports, not inline.
 - Write shop-owner text in plain English: what to do, why, in one or two sentences, with the limit stated where there is one.
