@@ -110,6 +110,10 @@ export function saveStock(orgId: number, importId: number, snap: string, rows: S
       run("UPDATE lots SET qty=0 WHERE org_id=? AND qty>0 AND barcode NOT IN (SELECT barcode FROM tmp_stock)", orgId);
       db.exec("DROP TABLE IF EXISTS tmp_stock");
     }
+    // lot-level history for this date (re-loading the same date replaces it), used to spot price cuts and retags
+    run("DELETE FROM stock_lots WHERE org_id=? AND snap=?", orgId, snap);
+    const hist = db.prepare("INSERT INTO stock_lots(org_id,snap,barcode,qty,mrp,cost) VALUES(?,?,?,?,?,?)");
+    for (const r of lots) hist.run(orgId, snap, r.barcode, r.qty, r.mrp, r.cost);
     run("INSERT OR REPLACE INTO stock_snapshots(org_id,snap,lots,units,cost,aged_cost,stuck_cost,import_id) VALUES(?,?,?,?,?,?,?,?)", orgId, snap, lots.length, units, cost, aged, stuck, importId);
     db.exec("COMMIT");
     return { lots: lots.length, isNewest, cost };

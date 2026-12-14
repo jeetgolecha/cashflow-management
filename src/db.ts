@@ -7,7 +7,7 @@ db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous
 export const SCHEMA_VERSION = 5;
 
 const TABLES = [
-  "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
+  "stock_lots", "org_settings", "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
   "items", "sales", "sessions", "users", "orgs",
 ];
 
@@ -73,6 +73,21 @@ CREATE TABLE IF NOT EXISTS stock_snapshots (
   org_id INTEGER NOT NULL REFERENCES orgs(id), snap TEXT NOT NULL,
   lots INTEGER NOT NULL, units REAL NOT NULL, cost REAL NOT NULL, aged_cost REAL NOT NULL, stuck_cost REAL NOT NULL,
   import_id INTEGER, PRIMARY KEY (org_id, snap)
+);
+
+-- Lot-level stock on every stock report date (not only the latest), so a price cut or a lot swapped for a cheaper new tag
+-- between two month-ends can be seen. Added without a SCHEMA_VERSION bump: CREATE IF NOT EXISTS keeps data already held,
+-- and the history fills from the next stock report loaded.
+CREATE TABLE IF NOT EXISTS stock_lots (
+  org_id INTEGER NOT NULL REFERENCES orgs(id), snap TEXT NOT NULL, barcode TEXT NOT NULL,
+  qty REAL NOT NULL, mrp REAL NOT NULL, cost REAL NOT NULL,
+  PRIMARY KEY (org_id, snap, barcode)
+) WITHOUT ROWID;
+
+-- Per-company settings a shop owner chooses (for example the agreed number of days without a sale before a retag is due).
+CREATE TABLE IF NOT EXISTS org_settings (
+  org_id INTEGER NOT NULL REFERENCES orgs(id), key TEXT NOT NULL, value TEXT NOT NULL,
+  PRIMARY KEY (org_id, key)
 );
 `;
 

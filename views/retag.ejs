@@ -1,0 +1,126 @@
+<%- include('partials/head', { title: 'Retagging · ' + org.name }) %>
+<%
+  const s = sum, red = r.list.filter(x => x.level === 'red'), amber = r.list.filter(x => x.level === 'amber');
+  const flagChips = (fs) => fs.map(f => `<span class="flag ${flags[f].level}" title="${flags[f].text}">${({ 'below-cost': 'Below cost', 'quick-sale': 'Cut and sold at once', early: 'Too early', 'still-selling': 'Was still selling', deep: 'Very deep cut', again: 'Cut again', inferred: 'New tag: confirm' })[f]}</span>`).join('');
+  const sold = (v) => v === null ? '<span class="muted small">too soon</span>' : num(v, 1);
+  const groups = pat[by];
+%>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Retagging</span>
+      <h1>Price cuts and retags</h1>
+      <p>Every price cut found in your reports through <%= r.through %>: which ones a senior person should check, which worked, and which stock is due for one.</p>
+      <div class="hero-actions"><a class="btn-light" href="<%= base %>/retag/export">Download the full report (Excel)</a><a class="btn-light" href="<%= base %>/bundles">Bundles for slow stock →</a></div>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <div class="kpis four">
+      <div class="kpi"><span>Price cuts found</span><b><%= num(s.count) %></b><small><%= num(s.pieces) %> pieces re-priced<%= s.inferred ? ' · ' + s.inferred + ' by a new tag' : '' %></small></div>
+      <div class="kpi"><span>Markdown given away</span><b><%= short(s.givenAway) %></b><small>on pieces sold at the lower price, before tax</small></div>
+      <div class="kpi bad"><span>Red flags to check</span><b><%= num(s.red) %></b><small><%= s.belowCost %> below cost · <%= s.amber %> more on amber</small></div>
+      <div class="kpi"><span>Re-priced pieces sold in 30 days</span><b><%= pct(s.soldShare) %></b><small><%= s.sold7Share === null ? '' : pct(s.sold7Share) + ' within 7 days · ' %><%= s.noSale30 %> cuts sold nothing</small></div>
+    </div>
+  </div>
+</section>
+<main class="wrap">
+<% if (msg) { %><p class="alert ok"><%= msg %></p><% } %>
+<% if (!r.stock) { %><p class="alert warn">You upload sales only. Price cuts are found from your bills, so stock that was cut and has not sold yet is invisible, new-tag retags can't be seen, and the "due for a retag" list needs a stock report. Upload a month-end stock report each month to see all of it.</p><% } %>
+
+<section class="card">
+  <span class="eyebrow dark">The rule</span><h2>When to retag, and when not to</h2>
+  <form method="post" action="<%= base %>/retag/settings" class="formrow">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>A lot is due for a retag after this many days in stock with no sale
+      <select name="after"><% rule.choices.forEach(d => { %><option value="<%= d %>"<%= d === r.after ? ' selected' : '' %>><%= d %> days</option><% }) %></select></label>
+    <button class="primary sm">Save</button>
+  </form>
+  <div class="rules">
+    <div class="r-ok"><h3>Retag when</h3><ul><li>It has been in stock <%= r.after %> days or more, <b>and</b></li><li>it has not sold in <%= r.after %> days.</li><li>Start at 20% off. Never go below cost plus tax.</li></ul></div>
+    <div class="r-no"><h3>Do not retag when</h3><ul><li>It is younger than <%= r.after %> days.</li><li>It sold in the last <%= rule.stillSelling %> days: it is still moving.</li><li>It is already in a clearance step.</li></ul></div>
+    <div class="r-red"><h3>Red flag when</h3><ul><li>The new price is below cost plus tax.</li><li>The price was cut and the piece sold within <%= rule.quickSale %> days, on a young lot or a deep cut.</li><li>Amber: too early, still selling, more than <%= Math.round(rule.deepCut * 100) %>% off, or cut twice.</li></ul></div>
+  </div>
+  <p class="muted small">The reports don't say who changed a price. A flag is a prompt to check with the person in charge, not proof of wrongdoing.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">For the owner</span><h2>Red flags: <%= red.length %> price cuts to check</h2>
+  <% if (!red.length) { %><p>No price cut below cost, and none cut and sold at once. <%= amber.length ? amber.length + ' amber flags are listed below.' : '' %></p><% } else { %>
+  <p>Each of these either sells below what you paid, or was cut and sold almost at once. Ask who changed the price and why, and check the bill.</p>
+  <% const redRow = (x) => { %>
+      <tr class="lvl-red"><td class="item"><%= x.product %> · <%= x.brand %><div class="muted small"><%= x.section %> · <%= x.supplier %></div></td>
+        <td class="small"><%= x.barcode %><%= x.oldBarcode ? ' (was ' + x.oldBarcode + ')' : '' %></td>
+        <td class="r num"><%= money(x.oldPrice) %> → <b><%= money(x.newPrice) %></b><div class="muted small"><%= Math.round(x.cut * 100) %>% off</div></td>
+        <td class="r num"><%= money(x.floor) %></td><td class="r"><%= x.ageAt %></td>
+        <td class="small num"><%= x.on %><div class="muted">old price on <%= x.since %></div></td><td class="r"><%= num(x.qty, 1) %></td>
+        <td><div class="flagchips"><%- flagChips(x.flags) %></div></td></tr>
+  <% } %>
+  <% const redHead = '<thead><tr><th>Item</th><th>Barcode</th><th class="r">Old → new price</th><th class="r">Lowest above cost</th><th class="r">Days in stock</th><th>Cut seen</th><th class="r">Pieces</th><th>Why</th></tr></thead>'; %>
+  <div class="scroll"><table class="compact"><%- redHead %><tbody><% red.slice(0, 12).forEach(redRow) %></tbody></table></div>
+  <% if (red.length > 12) { %><details class="more"><summary>Show <%= Math.min(red.length, 60) - 12 %> more red flags</summary>
+    <div class="scroll"><table class="compact"><%- redHead %><tbody><% red.slice(12, 60).forEach(redRow) %></tbody></table></div></details><% } %>
+  <% if (red.length > 60) { %><p class="muted small">Showing 60 of <%= red.length %>. The Excel report lists all of them.</p><% } %>
+  <% } %>
+  <% if (amber.length) { %><details class="more"><summary><%= amber.length %> amber flags (too early, still selling, very deep, cut again, or a new tag to confirm)</summary>
+    <div class="scroll"><table class="compact">
+      <thead><tr><th>Item</th><th>Barcode</th><th class="r">Old → new price</th><th class="r">Days in stock</th><th class="r">Days since last sale</th><th>Cut seen</th><th>Why</th></tr></thead>
+      <tbody><% amber.slice(0, 40).forEach(x => { %>
+        <tr class="lvl-amber"><td class="item"><%= x.product %> · <%= x.brand %><div class="muted small"><%= x.section %> · <%= x.supplier %></div></td><td class="small"><%= x.barcode %><%= x.oldBarcode ? ' (was ' + x.oldBarcode + ')' : '' %></td>
+          <td class="r num"><%= money(x.oldPrice) %> → <%= money(x.newPrice) %></td><td class="r"><%= x.ageAt %></td><td class="r"><%= x.idleAt %></td><td class="small num"><%= x.on %></td>
+          <td><div class="flagchips"><%- flagChips(x.flags) %></div></td></tr>
+      <% }) %></tbody></table></div>
+    <% if (amber.length > 40) { %><p class="muted small">Showing 40 of <%= amber.length %>. The Excel report lists all of them.</p><% } %></details><% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Did it work?</span><h2>What sold after each price cut</h2>
+  <p><% if (s.soldShare === null) { %>No cut is 30 days old yet, so it is too soon to judge.<% } else { %>Of the pieces re-priced at least 30 days ago, <b><%= pct(s.soldShare) %></b> sold within 30 days<%= s.sold7Share === null ? '' : ' (' + pct(s.sold7Share) + ' within 7)' %>. <b><%= s.noSale30 %></b> of <%= s.judged30 %> cuts sold nothing in 30 days: a lower price alone did not move them, so try a bundle, a return to the supplier or a bulk sale instead of cutting again.<% } %></p>
+  <div class="scroll"><table class="compact">
+    <thead><tr><th>Item</th><th>Cut seen</th><th class="r">Old → new price</th><th class="r">Pieces</th><th class="r">Sold before (30 days)</th><th class="r">Sold in 7 days</th><th class="r">Sold in 30 days</th><th class="r">Cash in 30 days</th></tr></thead>
+    <tbody><% r.list.filter(x => x.sold30 !== null).slice(0, 12).forEach(x => { %>
+      <tr class="<%= x.level === 'ok' ? '' : 'lvl-' + x.level %>"><td class="item"><%= x.product %> · <%= x.brand %><div class="muted small"><%= x.how === 'same' ? 'same tag' : 'new tag' %> · <%= x.planned ? 'in clearance plan' : 'outside the plan' %></div></td>
+        <td class="small num"><%= x.on %></td><td class="r num"><%= money(x.oldPrice) %> → <%= money(x.newPrice) %></td><td class="r"><%= num(x.qty, 1) %><%= x.qtyKnown ? '' : '+' %></td>
+        <td class="r"><%= num(x.soldBefore30, 1) %></td><td class="r"><%- sold(x.sold7) %></td><td class="r"><%- sold(x.sold30) %></td><td class="r num"><%= short(x.cash30) %></td></tr>
+    <% }) %></tbody></table></div>
+  <p class="muted small">The latest 12 cuts that are at least 30 days old; every cut is in the Excel report. "Cut seen" is the first day the lower price shows on a bill or a stock report; the change may be a little earlier. A "+" means pieces are counted from bills only, because no stock report has followed yet.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">To do</span><h2>Due for a retag now</h2>
+  <% if (!due) { %><p>This needs a month-end stock report: a sales report can't see stock that hasn't sold. <a href="<%= base %>/imports">Upload one</a>.</p><% } else { %>
+  <p><b><%= num(due.total.lots) %> lots</b> (<%= num(due.total.units) %> pieces, <b><%= short(due.total.value) %></b> at cost) have been in stock <%= due.after %>+ days and haven't sold in <%= due.after %>+ days. Retag them at about 20% off, never below cost plus tax.
+    Leave alone: <%= num(due.hold.young) %> lots younger than <%= due.after %> days (<%= short(due.hold.youngValue) %>), <%= num(due.hold.selling) %> that sold in the last <%= rule.stillSelling %> days (<%= short(due.hold.sellingValue) %>)<%= due.hold.inPlan ? ', and ' + num(due.hold.inPlan) + ' already in a clearance step' : '' %>.</p>
+  <div class="split">
+    <div><h3>By section</h3><table><thead><tr><th>Section</th><th class="r">Lots</th><th class="r">At cost</th></tr></thead><tbody>
+      <% due.sections.slice(0, 10).forEach(x => { %><tr><td><%= x.section %></td><td class="r"><%= num(x.lots) %></td><td class="r"><%= short(x.value) %></td></tr><% }) %></tbody></table></div>
+    <div><h3>Largest lots</h3><table><thead><tr><th>Item</th><th class="r">Now → suggested</th><th class="r">Idle</th></tr></thead><tbody>
+      <% due.due.slice(0, 10).forEach(x => { %><tr><td><%= x.product %> · <%= x.brand %><div class="muted small"><%= x.barcode %> · <%= num(x.qty) %> pcs</div></td><td class="r num"><%= money(x.mrp) %> → <b><%= money(x.price) %></b><%= x.atFloor ? '*' : '' %></td><td class="r"><%= x.idle %> d</td></tr><% }) %></tbody></table>
+      <p class="muted small">* held at the lowest price above cost. The full list is in the Excel report; <a href="<%= base %>/clearance">Clearance</a> groups the oldest into batches.</p></div>
+  </div>
+  <% } %>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Patterns</span><h2>Who and what gets retagged most</h2>
+  <p>Retags cost money twice: the markdown, and the cash tied up before it. A supplier or brand that is cut often is a buying problem; buy less from it, or agree returns.</p>
+  <div class="pillbar"><% [['supplier', 'Supplier'], ['brand', 'Brand'], ['section', 'Section'], ['month', 'Month']].forEach(p => { %><a class="<%= by === p[0] ? 'on' : '' %>" href="<%= base %>/retag?by=<%= p[0] %>"><%= p[1] %></a><% }) %></div>
+  <div class="scroll"><table class="compact">
+    <thead><tr><th><%= by %></th><th class="r">Price cuts</th><% if (by !== 'month') { %><th class="r">Per 100 lots</th><% } %><th class="r">Pieces</th><th class="r">Markdown given</th><th class="r">Red</th><th class="r">Amber</th><th class="r">Sold in 30 days</th></tr></thead>
+    <tbody><% groups.slice(0, 20).forEach(g => { %><tr><td><%= g.name %></td><td class="r"><%= g.retags %></td><% if (by !== 'month') { %><td class="r"><%= g.lots ? (g.rate * 100).toFixed(1) : '—' %></td><% } %><td class="r"><%= num(g.pieces) %></td><td class="r strong"><%= short(g.givenAway) %></td><td class="r"><%= g.red || '' %></td><td class="r"><%= g.amber || '' %></td><td class="r"><%= g.window30 ? pct(g.sold30 / g.window30) : '—' %></td></tr><% }) %>
+    <% if (!groups.length) { %><tr><td colspan="8" class="muted">No price cuts found yet.</td></tr><% } %></tbody></table></div>
+</section>
+
+<% if (r.stock) { %>
+<section class="card">
+  <span class="eyebrow dark">Loss check</span><h2>Stock that left without a sale</h2>
+  <% if (r.snaps < 2) { %><p>This needs two stock reports in a row. It fills in from your next month-end stock report.</p><% } else { %>
+  <p><b><%= num(r.missing.length) %> lots</b> (<%= short(r.missing.reduce((a, m) => a + m.cost, 0)) %> at cost) were in one stock report and gone by the next, with no sale and no cheaper new tag to explain it. It could be a return to the supplier, a move to another branch, or missing stock. Check the largest first.</p>
+  <% if (r.missing.length) { %><div class="scroll"><table class="compact"><thead><tr><th>Item</th><th>Barcode</th><th class="r">Pieces</th><th class="r">At cost</th><th>Between</th></tr></thead><tbody>
+    <% r.missing.slice(0, 15).forEach(m => { %><tr><td><%= m.product %> · <%= m.brand %><div class="muted small"><%= m.section %> · <%= m.supplier %></div></td><td class="small"><%= m.barcode %></td><td class="r"><%= num(m.units, 1) %></td><td class="r"><%= money(m.cost) %></td><td class="small num"><%= m.from %> and <%= m.to %></td></tr><% }) %>
+  </tbody></table></div><% } %>
+  <% if (r.skippedPairs) { %><p class="muted small"><%= r.skippedPairs %> pair<%= r.skippedPairs === 1 ? '' : 's' %> of stock reports skipped because a month of sales between them is not uploaded.</p><% } %>
+  <% } %>
+</section>
+<% } %>
+</main>
+<%- include('partials/foot') %>

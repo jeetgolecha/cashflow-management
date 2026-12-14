@@ -53,6 +53,9 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 - **Spreadsheets for shop owners are real `.xlsx` workbooks** (several readable sheets beat one flat table); the buy plan is built in `planbook.ts`. **CSV exports must start with a UTF-8 BOM** (`\uFEFF`) or Excel garbles `₹` and Tamil/Malayalam/Telugu/Kannada names. Keep exports flat (one row per decision) so they filter and pivot. Check any new export by opening the bytes (`xxd`) and parsing with `utf-8-sig`.
 - Multipart bodies are not parsed by `express.urlencoded`; CSRF for uploads is checked in the handler.
 - Lunar festival dates must come from a source, not memory; record the source.
+- **SQLite can pick the wrong index**: an `EXISTS` over `sales_lines` by barcode and date used the date index and took minutes; `INDEXED BY sales_org_barcode` fixed it. Check `EXPLAIN QUERY PLAN` for new queries over `sales_lines`.
+- Reading a whole year of bill lines with `all()` used over 1 GB at full scale; stream with `.iterate()` and keep keys as small integers.
+- The dark hero band had `overflow: hidden`, which cut off the page menu's dropdown; it is now `visible`.
 - On macOS, `sed -i` needs `''`, and paths with `/` break `s/…/…/`; use Python or a different delimiter for edits.
 
 ## 4. What exists (done)
@@ -64,7 +67,11 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 - **Quanto importer**: header-matched parsing, sales/stock auto-detect, one-report-per-month rule, replace, reject reasons, import history, CLI for bulk history.
 - **Reports**: overview, supplier/brand/section scorecards, buy plan (open-to-buy), **purchase tips by brand with price ranges**, **clearance** (lot-level ladder with floors, batches, CSV, tracking; brand-level steps when there is no stock report).
 - **Seasonality**: region calendars, learned per-category lifts, year-on-year, and a dedicated six-period monthly revenue forecast; feeds tips ceilings and the buy plan.
-- Sample companies through the importer (one with stock, one sales-only).
+- **Retagging** (`/retag`, `retag.ts`): every price cut found (same tag, and new tag inferred from consecutive stock reports), red and amber flags for the owner (below cost, cut and sold at once, too early, still selling, very deep, cut again), what sold 7 and 30 days after each cut, patterns by supplier/brand/section/month, what is due under the company's agreed days (a setting: 60 to 180, default 90), stock gone without a sale, and a downloadable Excel report to keep and share.
+- **Bundles and campaigns** (`/bundles`, `bundles.ts`): slow stock paired with what customers buy with it on the same bill; a campaign brief until customer data exists.
+- **Page menu**: one bar naming the current page, opening a grouped list of every page (Money, Buying, Stock and pricing, Your data), with a separate Upload button. Replaces the row of tab buttons that wrapped to three rows on a phone.
+- `stock_lots` (lot-level stock on every stock date) and `org_settings` tables, added without wiping data.
+- Sample companies through the importer (one with stock, one sales-only), now with retags, missing stock and multi-item bills.
 - Docs: README, CLAUDE.md/AGENTS.md, this file, Architecture, DB-Schema, Data-Contract, Domain, Evidence, Runbook, generated CHANGELOG; `scripts/docs.ts` and the pre-commit hook keep them in step with the code; `scripts/backtest-*.ts` reproduce the evidence.
 
 ## 5. Roadmap, in priority order
@@ -81,6 +88,8 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 7c. **Cash flow follow-ups**: ask for supplier payment terms to turn purchases into payments; add a rolling 3-month view; validate on a second client.
 7a. **Login throttle behind a proxy**: done as the `TRUST_PROXY` setting (Runbook.md section 6).
 
+7d. **Confirm retag detection on a real client export** before quoting any retag figure: how Quanto shows a re-barcoded item (new barcode? same PURCHASE DATE?), and whether new-tag matches are right (Evidence.md 2.8). If Quanto has a price-revision or re-barcode log with the user who made it, read it: that would name who changed each price and replace the inferred match.
+
 ### P1: product depth
 7. **Cache report results** per company and invalidate on import (pages take 2–7 s at full scale; the buy plan is slowest).
 8. **Close the loop on clearance**: next month's sales show what each applied batch sold and at what discount; report cash recovered against target and tune the ladder per client (depth and timing are defaults in `LADDER`).
@@ -90,6 +99,9 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 12. **Cross-client priors** (with client consent and anonymisation): replace the single-retailer starting estimates with region-level estimates as more clients join; measure how quickly a new client's own lifts take over.
 13. **Monthly report delivery**: a printable/PDF summary and a WhatsApp/email nudge after each import.
 14. Other billing systems (Tally, Busy, Marg, Vyapar) as additional readers in the style of `quanto.ts`, producing the same typed rows.
+14a. **Customer campaigns**: read a customer-wise sales export (customer mobile per bill), with the shop's consent records, to list the customers who bought each slow kind of item. Treat it as personal data (India's DPDP Act): only customers who agreed to messages, kept per company, never exported in bulk.
+14b. **Close the loop on retags and bundles**: measure whether bundle offers moved the slow item, and send the owner the monthly red-flag list automatically (email or WhatsApp) instead of waiting for a download.
+14c. **Warm the report cache after an import finishes** (once the queue is empty), so the first view of Retagging is not the slow one.
 
 ### P2
 15. Multi-branch clients (transfer a lot stuck in one shop to one where it sells).
@@ -120,6 +132,10 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 | Security review fixes are recorded in Security.md, and the CSRF exemption is only the two upload routes | The first version exempted every multipart request, which let another site delete a user with no token. |
 | Production never seeds demo data | The demo passwords are public; a production start must create only the admin named in the environment. |
 | Sample data through the importer | Exercises the real path and keeps the demo honest. |
+| Retag flags are prompts, never accusations | The data does not say who changed a price, and a new-tag match is inferred. The page says "ask who changed it and check the bill". |
+| A cut is due only after the agreed days in stock **and** without a sale | The founder's rule (90 or 120 days, per client); cutting younger or still-selling stock gives margin away for nothing. |
+| Lot-level stock history kept in a new table, added without a schema-version bump | Needed to see cuts between month-ends; `CREATE IF NOT EXISTS` keeps the data already held, so nobody's history is wiped. |
+| One menu bar instead of a row of tabs | With eleven pages the row of buttons wrapped and crowded the top of every page; the menu names where you are and groups the rest. |
 
 ## 7. Working agreement for agents
 

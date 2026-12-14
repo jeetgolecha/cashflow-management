@@ -1,0 +1,56 @@
+<%- include('partials/head', { title: 'Bundles and campaigns · ' + org.name }) %>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-head">
+      <span class="eyebrow">Bundles and campaigns</span>
+      <h1>Move slow stock without cutting its price</h1>
+      <p>Pair stock that hasn't sold in <%= b.after %> days with what your customers already buy, and know when and to whom to promote it.</p>
+      <% if (adminView) { %><span class="adminbar">Viewing as admin · <a href="/admin">← All companies</a></span><% } %>
+    </div>
+    <%- include('partials/orgnav') %>
+    <div class="kpis four">
+      <div class="kpi bad"><span>Slow stock (no sale in <%= b.after %> days)</span><b><%= b.stock ? short(b.slow.reduce((a, s) => a + s.value, 0)) : '—' %></b><small><%= b.stock ? b.slow.length + ' kinds of item' : 'needs a stock report' %></small></div>
+      <div class="kpi"><span>Bundles found</span><b><%= b.bundles.length %></b><small>slow items with a partner they sell with</small></div>
+      <div class="kpi"><span>Bills studied</span><b><%= num(b.bills) %></b><small>last 12 months</small></div>
+      <div class="kpi"><span>Bills with two or more kinds of item</span><b><%= pct(b.multiShare) %></b><small>where bundles can work</small></div>
+    </div>
+  </div>
+</section>
+<main class="wrap">
+<% if (!b.hasBills) { %><p class="alert warn">Your sales report has no BILL NO on most lines, so we can't see what is bought together. Include BILL NO in the Quanto export.</p><% } %>
+<% if (!b.stock) { %><p class="alert warn">You upload sales only, so we can't see which stock is sitting unsold. Upload a month-end stock report to get bundles for your slow stock. Items often bought together are listed below.</p><% } %>
+
+<% if (b.stock) { %>
+<section class="card">
+  <span class="eyebrow dark">Bundle it</span><h2>Slow stock, and what to pair it with</h2>
+  <% if (!b.bundles.length) { %><p>No slow item is bought often enough with another one to suggest a bundle yet.</p><% } %>
+  <% b.bundles.forEach(x => { %><div class="bundle">
+    <div class="bundle-head"><b><%= itemName(x.slow.key) %> + <%= itemName(x.partner) %></b><span class="strong"><%= short(x.slow.value) %> stuck · <%= num(x.slow.pieces) %> pcs</span></div>
+    <p class="tiptext">Offer the <%= itemName(x.slow.key).split(' (')[0].toLowerCase() %> at up to <b><%= Math.round(x.off * 100) %>% off</b> with every <%= itemName(x.partner).split(' (')[0].toLowerCase() %>. <%= pct(x.share) %> of bills with a <%= itemName(x.partner).split(' (')[0].toLowerCase() %> already include one (<%= x.together %> bills, <%= x.lift.toFixed(1) %>× more often than chance)<%= x.capped ? '; a deeper cut would go below cost' : '' %>.</p>
+  </div><% }) %>
+  <p class="muted small">A slow item is one in stock at least <%= b.after %> days with no sale for <%= b.after %> days (the rule on the <a href="<%= base %>/retag">Retagging</a> page). The discount never takes it below cost plus tax.</p>
+</section>
+<% } %>
+
+<section class="card">
+  <span class="eyebrow dark">Bought together</span><h2>What customers buy on the same bill</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Item</th><th>With</th><th class="r">Bills with both</th><th class="r">Times more than chance</th></tr></thead>
+    <tbody><% b.together.forEach(x => { %><tr><td><%= itemName(x.a) %></td><td><%= itemName(x.b) %></td><td class="r"><%= num(x.together) %></td><td class="r"><%= x.lift.toFixed(1) %>×</td></tr><% }) %>
+    <% if (!b.together.length) { %><tr><td colspan="4" class="muted">No pair of items is bought together often enough yet.</td></tr><% } %></tbody></table></div>
+  <p class="muted small">Pairs bought together on at least <%= rule.minBundleBills %> bills, and at least <%= rule.minBundleLift %>× more often than chance. Display them side by side, and train staff to suggest the second.</p>
+</section>
+
+<section class="card">
+  <span class="eyebrow dark">Campaigns</span><h2>Who to tell about slow stock</h2>
+  <p class="alert warn">Your Quanto sales report doesn't show which customer bought each bill, so we can't list the people to message yet. Export Quanto's customer-wise sales (customer mobile on each bill) and we can pick the customers who bought each kind of item before. Only message customers who agreed to hear from you.</p>
+  <% if (b.briefs.length) { %>
+  <p>Until then, this is the brief for a WhatsApp or SMS campaign to your customer list: what to promote, when it sells, at what price, and what to offer it with.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Promote</th><th class="r">Stuck at cost</th><th>Sells best in</th><th>Price range that sells</th><th>Offer it with</th></tr></thead>
+    <tbody><% b.briefs.forEach(x => { %><tr><td><%= itemName(x.slow.key) %><div class="muted small"><%= num(x.slow.pieces) %> pcs</div></td><td class="r"><%= short(x.slow.value) %></td>
+      <td><%= x.months.length ? x.months.join(', ') : 'no clear season' %></td><td class="num"><%= x.band ? money(x.band[0]) + ' to ' + money(x.band[1]) : 'too few sales to say' %></td><td class="small"><%= x.partners.length ? x.partners.join(', ') : '—' %></td></tr><% }) %></tbody></table></div>
+  <% } else if (b.stock) { %><p>No slow stock to promote right now.</p><% } %>
+</section>
+</main>
+<%- include('partials/foot') %>

@@ -15,6 +15,9 @@ import { monthCoverage, monthLabel } from "./coverage.ts";
 import { buyPlan, DEFAULT_COVER, hasStock, overview, scorecards } from "./reports.ts";
 import { planWorkbook } from "./planbook.ts";
 import { cashflow } from "./cashflow.ts";
+import { cached, dueForRetag, findRetags, FLAGS, RETAG, retagPatterns, retagSummary, setRetagAfter } from "./retag.ts";
+import { retagWorkbook } from "./retagbook.ts";
+import { bundlesAndCampaigns, itemName } from "./bundles.ts";
 import { purchaseTips, runDown } from "./tips.ts";
 import { addDays, calendarCovers, eventNote, isRegion, REGIONS } from "./calendar.ts";
 import type { Region } from "./calendar.ts";
@@ -135,6 +138,34 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
     audit("clearance_applied", req, { org: org.id, by: res.locals.auth.email, lots: r?.lots ?? 0 });
     flash(res, "msg", msg); res.redirect(`${base(org)}/clearance`);
   });
+
+  // ---- retagging: price cuts found, red flags, what is due, patterns; bundles and campaigns for slow stock ----
+  const retagData = (org: Org) => cached(org.id, "retag", () => {
+    const r = findRetags(org.id);
+    return { r, sum: retagSummary(r.list), due: r.stock ? dueForRetag(org.id, r.after) : null, pat: retagPatterns(org.id, r.list) };
+  });
+  const bundleData = (org: Org) => cached(org.id, "bundles", () => bundlesAndCampaigns(org.id));
+  page("/retag", (org, req, res) => {
+    const d = retagData(org), by = ["supplier", "brand", "section", "month"].includes(String(req.query.by)) ? String(req.query.by) as "supplier" | "brand" | "section" | "month" : "supplier";
+    res.render("retag", { ...common(org, "retag"), ...d, by, flags: FLAGS, rule: RETAG, msg: takeFlash(res).msg });
+  });
+  app.get(prefix + "/retag/export", requireLogin, guard, async (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    const d = retagData(org);
+    const book = await retagWorkbook({ company: org.name, ...d, b: bundleData(org) });
+    audit("retag_report_downloaded", req, { org: org.id, by: res.locals.auth.email });
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="retag-report-${d.r.through}.xlsx"`);
+    res.send(book);
+  });
+  app.post(prefix + "/retag/settings", requireLogin, guard, (req, res) => {
+    const org = resolve(req, res); if (!org) return void notFound(res);
+    const v = Number(req.body.after), ok = setRetagAfter(org.id, v);
+    audit("retag_rule_changed", req, { org: org.id, by: res.locals.auth.email, after: ok ? v : null });
+    flash(res, "msg", ok ? `Saved: a lot is due for a retag after ${v} days in stock with no sale.` : "Choose one of the listed numbers of days.");
+    res.redirect(`${base(org)}/retag`);
+  });
+  page("/bundles", (org, _req, res) => res.render("bundles", { ...common(org, "bundles"), b: bundleData(org), itemName, rule: RETAG }));
 
   // ---- imports ----
   const monthOk = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);

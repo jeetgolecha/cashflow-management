@@ -25,7 +25,9 @@ orgs (1) ───< users            admins have org_id = NULL
   ├────< lots         (one per purchase lot) ◀────────────────────┘
   │          │ action_id
   ├────< clearance_actions  (one per applied batch)  ◀─────────────┘
-  └────< stock_snapshots    (one summary per stock file)
+  ├────< stock_snapshots    (one summary per stock file)
+  ├────< stock_lots         (lot-level stock on every stock date: the history for retag detection)
+  └────< org_settings       (one row per setting a company chose)
 
 users (1) ───< sessions        ON DELETE CASCADE
 ```
@@ -154,6 +156,31 @@ never change `lots`.
 Primary key `(org_id, snap)`; loading the same date again **replaces** the row (`INSERT OR REPLACE`). **Only the newest lot-level
 stock is kept** (in `lots.qty`); these summaries are what remains of history, and drive the stock trend and the "has stock" mode switch.
 
+### `stock_lots`: lot-level stock on every stock date
+| Column | Type | Notes |
+|---|---|---|
+| `org_id` | INTEGER NOT NULL → `orgs.id` | |
+| `snap` | TEXT NOT NULL | the stock date |
+| `barcode` | TEXT NOT NULL | the lot |
+| `qty`, `mrp`, `cost` | REAL NOT NULL | pieces in stock, sale rate and purchase rate **on that date** |
+
+Primary key `(org_id, snap, barcode)`, `WITHOUT ROWID`. Written by `saveStock` for **every** stock file (newest or older); loading the
+same date again replaces that date's rows. This is what lets the Retagging page see a lot whose sale rate dropped between two month-ends,
+and a lot that left stock unsold while a cheaper new barcode for the same item appeared (`src/retag.ts`). About 30,000 to 70,000 rows per
+stock file at full scale (827,000 rows for 12 stock files in the scale test). Added **without** a `SCHEMA_VERSION` bump: `CREATE TABLE IF NOT
+EXISTS` adds it to an existing database and keeps the data already held; history fills from the next stock file loaded (reload older stock
+files with the command-line importer to fill it backwards).
+
+### `org_settings`: choices a company made
+| Column | Type | Notes |
+|---|---|---|
+| `org_id` | INTEGER NOT NULL → `orgs.id` | |
+| `key` | TEXT NOT NULL | for now only `retag_after` |
+| `value` | TEXT NOT NULL | `retag_after`: the agreed days in stock with no sale before a retag is due (60, 90, 120, 150 or 180; default 90) |
+
+Primary key `(org_id, key)`. Written only by `setRetagAfter` (`POST /retag/settings`); an unknown value is refused there and ignored on read.
+Also added without a version bump.
+
 ### `clearance_actions`: batches a user applied
 | Column | Type | Notes |
 |---|---|---|
@@ -180,10 +207,12 @@ Tracking compares `units` and `cost` here with the **current** `qty` of the lots
 | `sales_lines` | `importer.ts` (`saveSales`) | **delete a date range, then insert**, in one transaction |
 | `lots` | `importer.ts` (`saveSales`, `saveStock`), `clearance.ts` (`applyBatch`) | upsert from imports; clearance sets `tier`, `tier_since`, `action_id` |
 | `stock_snapshots` | `importer.ts` (`saveStock`) | insert or replace |
+| `stock_lots` | `importer.ts` (`saveStock`) | delete that date's rows, then insert, in the stock file's transaction |
+| `org_settings` | `retag.ts` (`setRetagAfter`) | upsert one key |
 | `clearance_actions` | `clearance.ts` (`applyBatch`) | insert, in a transaction with the lot updates |
 | sample data | `seed.ts` | companies and users directly; **sales and stock only through the importer functions (`saveSales`, `saveStock`)**; sample clearance actions with SQL that mirrors `applyBatch` |
 
-Reports (`reports.ts`, `tips.ts`, `seasonality.ts`) **only read**.
+Reports (`reports.ts`, `tips.ts`, `seasonality.ts`, `retag.ts`, `bundles.ts`) **only read**, apart from `retag.ts` writing the one setting above.
 
 ## 6. Rules the data must obey (invariants)
 
@@ -207,6 +236,10 @@ Reports (`reports.ts`, `tips.ts`, `seasonality.ts`) **only read**.
 | Stock in hand | `lots WHERE org_id=? AND qty>0` | `lots_org` |
 | Sell-through of a lot | per-lot `SUM(qty)` and `SUM(qty WHERE day − purchased ≤ 30/60)` in one `GROUP BY barcode`, then joined to `lots` | `sales_org_barcode` |
 | Stock trend | `stock_snapshots WHERE org_id=? ORDER BY snap` | primary key |
+| One stock date, lot by lot (retags) | `stock_lots WHERE org_id=? AND snap=?` | primary key |
+| History of a set of barcodes (retags) | `WHERE org_id=? AND barcode IN (SELECT value FROM json_each(?))` | `sales_org_barcode`; `stock_lots` is scanned once per org |
+| "Sold before this date?" for many barcodes | `EXISTS (… sales_lines INDEXED BY sales_org_barcode …)` | `sales_org_barcode`, **forced**: without `INDEXED BY` SQLite chose `sales_org_day` and the page took minutes |
+| Bills in day order (bundles) | `WHERE org_id=? AND day>? ORDER BY day, bill`, **streamed** with `.iterate()` | `sales_org_day` |
 | Import history | `imports WHERE org_id=? ORDER BY id DESC LIMIT 60` | table is small |
 
 Rule of thumb that has held: **aggregate once with `GROUP BY`, then join in JavaScript**. Do not write a correlated subquery over
@@ -226,9 +259,9 @@ These are deliberate shortcuts for the pre-launch phase. Items 1 to 3 should hap
 5. **Free-text dimensions.** Brand, supplier, section and product are the client's own spellings. A per-company alias table
    (a `names` map to a canonical form) would stop typos splitting a group.
 6. **Money as REAL.** Acceptable for display and averages. If amounts are ever summed to reconcile with the client's books, move to integer paise.
-7. **Only the latest lot-level stock is kept.** History of stock by lot would allow sell-through by lot age at past dates and a proper
-   backtest of the buy plan inside the product. Cost: about 35,000 rows per stock file for the first client. Not needed yet.
-8. **Planned tables** (not built): `org_settings` (target cover, markdown ladder, tax by product, verdict thresholds per client),
+7. **Lot-level stock history now exists** (`stock_lots`, December 2026, for retag detection). `lots.qty` is still the current stock that
+   every other report reads; `stock_lots` could later drive sell-through by lot age at past dates and an in-product backtest of the buy plan.
+8. **Planned settings and tables**: more `org_settings` keys (target cover, markdown ladder, tax by product, verdict thresholds per client);
    `report_cache` (pre-computed overview and tips per company, invalidated on import; pages currently compute in 2 to 7 seconds at full scale),
    `audit_log` (imports, replaces, applied actions, admin changes), `supplier_terms` (lead time, minimum order, credit days).
 9. **Legacy names in `TABLES`**: `items` and `sales` belong to the first demo version and are no longer created; they stay in the
@@ -248,7 +281,7 @@ These are deliberate shortcuts for the pre-launch phase. Items 1 to 3 should hap
 Read from the live schema on every commit by `scripts/docs.ts`; it must agree with the hand-written sections above. If it does not, the prose is out of date. Never edit this block by hand.
 
 <!-- BEGIN GENERATED:schema (do not edit; run `npm run docs:gen`) -->
-Schema version **5**. 8 tables: `clearance_actions`, `imports`, `lots`, `orgs`, `sales_lines`, `sessions`, `stock_snapshots`, `users`.
+Schema version **5**. 10 tables: `clearance_actions`, `imports`, `lots`, `org_settings`, `orgs`, `sales_lines`, `sessions`, `stock_lots`, `stock_snapshots`, `users`.
 
 #### `clearance_actions`
 
@@ -310,6 +343,16 @@ Schema version **5**. 8 tables: `clearance_actions`, `imports`, `lots`, `orgs`, 
 
 Indexes: `lots_org` (org_id, qty); unique `sqlite_autoindex_lots_1` (org_id, barcode)
 
+#### `org_settings`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `org_id` | INTEGER | no |  | primary key, → orgs.id |
+| `key` | TEXT | no |  | primary key |
+| `value` | TEXT | no |  |  |
+
+Indexes: unique `sqlite_autoindex_org_settings_1` (org_id, key)
+
 #### `orgs`
 
 | Column | Type | Null | Default | Key |
@@ -349,6 +392,19 @@ Indexes: `sales_org_barcode` (org_id, barcode); `sales_org_day` (org_id, day)
 | `expires` | INTEGER | no |  |  |
 
 Indexes: unique `sqlite_autoindex_sessions_1` (token_hash)
+
+#### `stock_lots`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `org_id` | INTEGER | no |  | primary key, → orgs.id |
+| `snap` | TEXT | no |  | primary key |
+| `barcode` | TEXT | no |  | primary key |
+| `qty` | REAL | no |  |  |
+| `mrp` | REAL | no |  |  |
+| `cost` | REAL | no |  |  |
+
+Indexes: unique `sqlite_autoindex_stock_lots_1` (org_id, snap, barcode)
 
 #### `stock_snapshots`
 

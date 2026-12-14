@@ -41,6 +41,13 @@ price that is still above cost.
 | **Lift** | How much busier a season is than the shop's normal level: 1.0× is normal, 5× is five times, 0.9× is quieter. |
 | **Normal level / baseline** | The shop's ordinary trading with festivals removed. |
 | **Deseasonalised level** | Recent sales divided by the season effect of those days. The current "normal". |
+| **Retag / price cut** | Lowering the price of stock already bought: either the same barcode gets a lower SALE RATE, or a new barcode sticker with a lower price replaces the old one. Shops lose a lot of margin this way, and an early or below-cost retag can hide favours or fraud. |
+| **Same tag / new tag** | How a retag shows in the data. *Same tag*: the barcode's sale rate drops. *New tag*: an old barcode leaves stock unsold and a cheaper barcode for the same item appears; we **match** these by item and cost, so a new-tag retag is always labelled "confirm in Quanto". |
+| **Agreed retag days** | The company's own rule (default 90; 60 to 180): a lot is due for a retag only after this many days in stock **and** this many days with no sale. Set on the Retagging page. |
+| **Red / amber flag** | Red: the new price is below cost plus tax, or the price was cut and the piece sold within 2 days on a young lot or a deep cut. Amber: cut before the agreed days, cut while it was still selling (sold in the last 30 days), cut more than 40% outside the clearance plan, or cut more than once. A flag is a prompt to check, never proof. |
+| **Markdown given away** | `(old price − new price) ÷ (1 + tax) × pieces sold at the new price`: the margin a retag cost. |
+| **Gone without a sale** | Stock in one stock report and missing from the next with no sale and no matching new tag: a supplier return, a branch transfer, an unmatched retag, or missing stock. |
+| **Bundle** | Selling a slow item with one it is often bought with on the same bill (at least 12 bills, at least 1.3× more often than chance, and at least 5% of the partner's bills), at a discount that never goes below cost plus tax. |
 | **WAPE** | Weighted absolute percentage error of a forecast: total absolute miss ÷ total actual. Lower is better. |
 
 ## 3. The South Indian calendar, and why the product models it this way
@@ -91,10 +98,16 @@ Heavy buying before a festival is healthy; heavy buying with no festival near is
 - **No jargon without the plain version next to it** (cover, sell-through, lift, WAPE are explained on the page or avoided).
 - **Never present an estimate as a measurement.** Starting estimates, one-time lifts and filled-in costs are labelled.
 
+**Wording for retags.** Never accuse: "Ask who changed the price and why, and check the bill", not "fraud". Say what the data cannot
+show: who changed the price (Quanto's report doesn't say), and that a new-tag match must be confirmed. When a cut sold nothing in 30 days,
+say a lower price alone did not move it and suggest a bundle, a return to the supplier or a bulk sale instead of a second cut.
+
 ## 5. Things that look like bugs but are not
 
 - A brand with 100% "sell-through" in a sales-only company: that figure is **meaningless** without stock (sold lots only); those pages are hidden in sales-only mode on purpose.
 - Aadi masam shown as 1.1× rather than a lull: the shop's data says so.
 - Stock value that differs from the exported `Cost Price` total: we use `qty × purchase rate` before tax, deliberately.
 - Lots with a purchase date equal to their first bill date: the export had no purchase date; their age is approximate.
+- A retag dated on a month-end: when the lower price is first seen on a stock report, that report's date is shown; the change may be up to a month earlier.
+- A "+" after pieces on the Retagging page: no stock report has followed the cut yet, so pieces are counted from bills only (a lower bound).
 - Year-on-year sections saying "needs about 18 months": the comparison needs the same six months a year earlier to be inside the data.

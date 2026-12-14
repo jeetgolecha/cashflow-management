@@ -99,6 +99,25 @@ load: ₹15.81 crore from the change in stock against ₹16.39 crore from purcha
 Re-run: import the client's files into a throwaway
 database and open `/cash-flow`; the "How we know" card prints the identity check.
 
+### 2.8 Retagging, bundles and campaigns (December 2026): rules, not yet tested predictions
+**What was checked.** On generated sample data with known retags built in (justified cuts on old idle lots, some as a new barcode,
+some below cost, young selling lots cut deep and sold the next day, and a little stock removed without a sale), the Retagging page found
+the same-tag and new-tag cuts, raised red flags on the below-cost and cut-and-sold-at-once cases and amber on the too-early ones, and
+listed the removed stock as "gone without a sale". On a generated company at about twice the first client's size (722,000 sales lines,
+226,000 lots, 12 stock files) the retag page took about 8 seconds and the bundle page about 4 on first view, peak memory under 500 MB;
+results are then cached until the next import.
+
+**What has not been tested, and so must not be claimed.**
+- **How Quanto records a re-barcoding is unconfirmed.** Same-tag cuts read SALE RATE as exported; new-tag cuts are an **inferred match**
+  (old barcode gone unsold, new cheaper barcode with the same section, product, brand, supplier and purchase rate within 2%). Check a
+  real client's re-barcoded items against the Retagging page before quoting any count, and record here how Quanto shows them (does the new
+  barcode keep the old PURCHASE DATE?). If a new tag gets a fresh purchase date, retags also inflate the "fresh share" used by purchase
+  tips; measure that too.
+- The flags are **rules a person checks**, not predictions; no walk-forward test applies. Their thresholds (40% deep, 2 days, 30 days
+  still selling) are starting choices.
+- Bundles use co-occurrence on real bills, but whether a bundle offer **moves** the slow item has not been measured. Track sales of
+  bundled items after an offer before claiming a recovery figure.
+
 ## 3. Things that were tried and failed (so they are not tried again)
 
 | Idea | Why it failed |

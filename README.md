@@ -57,6 +57,12 @@ From sales alone:
   and a ceiling per order. For brands with little history, the price range by product. The verdicts use two signals that
   held up when tested on a real retailer's history: the share of a brand's sales from fresh lots (under 60 days old) and
   from old lots (over 180 days). Trend, discount and margin are shown but never decide a verdict (they didn't predict).
+- **Retagging**: every price cut found in the reports, red flags for the owner (below cost, cut and sold at once, too early, still selling),
+  what sold within 7 and 30 days of each cut, which suppliers and brands get cut most, what is due under the shop's own rule (no sale for
+  90 or 120 days, a setting), and an Excel report to keep and share. With a stock report it also finds cuts made by printing a new barcode,
+  and stock that left without a sale.
+- **Bundles and campaigns**: slow stock paired with what customers already buy with it on the same bill, and a campaign brief (customer
+  lists need a customer column that the Quanto sales report doesn't have).
 - **Clearance steps**: brands whose old lots are still selling (where old stock sits), the markdown depth that stays above cost,
   and a step-by-step plan.
 
@@ -103,6 +109,7 @@ DB_PATH=/path/to/your.db node src/importcli.ts "Company name" sales-*.xlsx stock
 
 - `src/quanto.ts` reads and cleans Quanto files (no database). `src/importer.ts` loads them (one transaction per file).
 - `src/calendar.ts` festival calendar and regions. `src/seasonality.ts` learned seasons, forecast, year on year. `src/tips.ts` purchase tips and sales-only clearance steps. `src/reports.ts` overview, scorecards, buy plan. `src/clearance.ts` ladder, floors, batches, tracking.
+- `src/retag.ts` price cuts, flags, what is due; `src/bundles.ts` bundles and campaign brief; `src/retagbook.ts` the retag workbook.
 - `src/pages.ts` company pages and upload (customers use their own company; admins pick one). `src/server.ts` auth, admin.
 - `src/seed.ts` generates two sample companies and loads them through the same importer.
 - Customers only see their own company (from the session); admins see all companies and manage users.

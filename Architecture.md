@@ -73,8 +73,11 @@ One process serves everything. There is no queue service, cache, or separate wor
 | `src/clearance.ts` | Markdown ladder, price floors, batches, applying actions, CSV | db, reports (`dataDate`) |
 | `src/calendar.ts` | Festival and season calendar, regions, event windows | none |
 | `src/seasonality.ts` | Learns season lifts per category from a company's own sales, forecasts, year on year | db, calendar |
+| `src/retag.ts` | Finds price cuts (same tag and inferred new tag), flags them, measures what sold after, lists what is due; the retag-days setting; a per-company result cache | db, reports, clearance |
+| `src/bundles.ts` | Bundles slow stock with what it is bought with on the same bill; campaign brief | db, reports, clearance, retag |
+| `src/retagbook.ts` | The retagging report as an Excel workbook | retag, bundles |
 | `src/seed.ts` | Two sample companies, loaded **through the real importer functions** | importer, calendar |
-| `views/`, `public/` | EJS templates; `charts.js` (overview), `season.js` (season chart), `style.css` | |
+| `views/`, `public/` | EJS templates; `charts.js` (overview), `season.js` (season chart), `style.css`; `partials/orgnav.ejs` is the page menu (one bar naming the current page that opens a grouped list of every page; `ui.js` closes it on an outside click or Escape) | |
 
 Layering rule: `quanto.ts` and `calendar.ts` touch no database. Reports compute from the tables; pages only format.
 
@@ -143,6 +146,18 @@ Quanto has **no purchase register**, so what was **bought** is rebuilt from the 
 - **Limits stated on the page**: purchases are not payments (supplier credit terms are unknown), the figure is an estimate, a stale stock report (more than 10 days behind the sales) is flagged.
 - The buy plan shows the same **stale stock** banner (`staleStock()` in `reports.ts`), because buying since the stock date is not counted as stock and amounts may be too high.
 
+### 7.6 Retagging (price cuts) — `retag.ts`, page `/retag`, workbook `/retag/export`
+A retag is a price cut on stock already bought. Found two ways:
+- **Same tag**: a barcode's sale rate drops by at least 5% and ₹10 between two observations (bill lines and stock reports, in date order). The cut is dated when the lower price is **first seen**; the old price was last seen on `since`.
+- **New tag** (needs two consecutive stock reports, `stock_lots`, and every month of sales between them): a lot whose stock fell by more than its sales ("gone") is matched to a barcode first seen in the same window with the same section, product, brand and supplier, a purchase rate within 2%, and a lower sale rate. Always labelled **inferred**. Unmatched gone stock is listed as **gone without a sale** (return, transfer, unmatched retag or missing).
+- **Flags** (`FLAGS`): red = new price below `floorPrice` (cost + GST), or cut and sold within `RETAG.quickSale` days of the old price last being seen on a young lot or a deep cut; amber = younger than the agreed days, sold in the 30 days before the cut, more than 40% off outside the clearance plan, or cut more than once. Who changed the price is not in the data and the page says so.
+- **Effectiveness**: pieces at the new price, sold within 7 and 30 days (shown only once that many days of data exist), cash in 30 days, markdown given away. **Patterns** group by supplier, brand, section and month (with cuts per 100 lots).
+- **Due for a retag** (needs stock): in stock at least the agreed days (`org_settings.retag_after`, default 90) and no sale for as long; suggested price 20% off, never below the floor. Lots younger than that, sold in the last 30 days, or already in a clearance step are counted as "leave alone".
+- The **workbook** (`retagbook.ts`) has Summary, Red flags, All retags, Due for retag, Gone without a sale, By supplier/brand/section/month and Bundles sheets, so the report can be kept monthly and shared on demand.
+
+### 7.7 Bundles and campaigns — `bundles.ts`, page `/bundles`
+One streamed pass over the last 12 months of sales, in day and bill order, counts bills per kind of item (section × product) and per pair. A **bundle** pairs a slow kind (in stock at least the agreed days with no sale for as long) with the partner it is most bought with (at least `minBundleBills` bills, lift at least `minBundleLift`, and at least `minBundleShare` of the partner's bills), at up to 30% off and never below the floor. **Campaigns**: the Quanto sales report has no customer, so the page says what to export and gives a brief per slow kind (months it sells best, the price range that sells, what to offer it with).
+
 ## 8. Modes
 
 | | Sales only | Sales + stock |
@@ -152,6 +167,8 @@ Quanto has **no purchase register**, so what was **bought** is rebuilt from the 
 | Clearance | brand-level steps | lot-level ladder, batches, CSV, tracking |
 | Buy plan, Suppliers | hidden (routes redirect to Purchase tips) | yes |
 | Cash flow | page opens but shows only the sold side, with a prompt to upload a month-end stock report | sold **and** bought, stock value and cover (7.5) |
+| Retagging | same-tag cuts seen on bills only, with a note; no new-tag cuts, no "due" list, no gone-without-a-sale check | everything in 7.6 |
+| Bundles | "bought together" pairs only, with a note | bundles for slow stock and the campaign brief |
 
 `hasStock(orgId)` (any stock snapshot exists) switches the mode. Sales-only scorecards would be biased (sold lots look like 100% sell-through), which is why those pages are hidden, not degraded.
 
@@ -167,7 +184,8 @@ Full review, findings and how to re-test: [Security.md](Security.md). Code: `src
 - **Headers**: Content-Security-Policy (this server plus the font and Chart.js hosts; no inline scripts, which is why confirmations use `data-confirm` handled in `public/ui.js`), HSTS in production, `no-store` on company pages, frame and cross-origin protections. Chart.js carries a Subresource Integrity hash.
 - **Output**: EJS escapes by default; never print user text with `<%-`. CSV exports prefix cells that start with `= + - @`. One-time messages are held on the server per session (`flash`), never read from the URL.
 - **Uploads**: `.xlsx` only; `zipcheck.ts` requires a real workbook and refuses archives that would inflate beyond 1.2 GB (300 MB for the in-memory reader); size (80 MB each), file-count (40), request-size (800 MB) and queue (60 per company) limits; a row cap (600,000); a private `0700` staging folder; temp files deleted after import.
-- **Errors and logs**: no stack traces to visitors; a final error handler logs them. Security events are written as `AUDIT {json}` lines to standard output.
+- **Errors and logs**: no stack traces to visitors; a final error handler logs them. Security events are written as `AUDIT {json}` lines to standard output, including `retag_rule_changed` and `retag_report_downloaded` (the retag report names barcodes and flags that may concern staff, so who took a copy is logged).
+- **Retag setting**: `POST /retag/settings` is an ordinary form (CSRF checked globally) and accepts only the listed day counts; the flag chips are built from fixed text, never user text.
 - **Client data never goes in the repository.** Real exports live outside it. Sample data is generated.
 
 ## 10. Evidence behind the design
@@ -188,7 +206,7 @@ Everything below was measured on the first client's real history (a Tamil Nadu r
 On the full real history (700k sales lines): importing 35 files takes about a minute; pages compute on each view in about 2–7 seconds (the buy plan is slowest). Things that bit us:
 - A per-lot correlated subquery over `sales_lines` took minutes; use **one grouped query** and join in JavaScript.
 - Re-sorting inside a loop made a price-range calculation quadratic.
-There is **no caching** yet (see Plan.md).
+Only the Retagging and Bundles pages cache (`cached()` in `retag.ts`, in memory, per company, invalidated when an import finishes, a clearance batch is applied, a setting or the number of stock files changes). On a generated company about twice the first client's size they take about 8 s and 4 s on first view, then are instant; peak memory under 500 MB. Lessons: stream large reads with `.iterate()` instead of `all()`, hold item kinds as small integers, pass barcode lists as one `json_each(?)` parameter, and force `INDEXED BY sales_org_barcode` where SQLite would otherwise scan by date (that one query took the page from seconds to minutes).
 
 ## 12. Known limits
 
@@ -198,6 +216,8 @@ There is **no caching** yet (see Plan.md).
 - Sales-only clearance is by brand, not by lot.
 - Sessions and the login limiter are fine for one process; a multi-process deployment needs shared storage for the limiter.
 - No automated tests yet.
+- Retag detection has been checked on generated data only; how Quanto records a re-barcoding is unconfirmed (Evidence.md 2.8). Who changed a price is not in the data.
+- Customer campaigns need a customer column the Quanto sales report doesn't have.
 
 ## 13. Generated reference
 
@@ -211,6 +231,7 @@ These blocks are rewritten from the code on every commit by `scripts/docs.ts` (s
 | `scripts/backtest-season.ts` | Walk-forward test of the season model: at each month-end, forecast the next 30 days using ONLY data up to that date, |
 | `scripts/backtest-tips.ts` | Walk-forward test of the purchase-tip signals: at each month-end, compute each brand's signals from sales up to that |
 | `scripts/docs.ts` | Keeps the documentation in step with the code. |
+| `src/bundles.ts` | Bundles and campaigns for slow stock, from what customers already buy together on one bill. |
 | `src/calendar.ts` | South Indian retail calendar. |
 | `src/cashflow.ts` | Both ends of the flow: what was SOLD each month, and what was BOUGHT. |
 | `src/clearance.ts` |  |
@@ -222,6 +243,8 @@ These blocks are rewritten from the code on every commit by `scripts/docs.ts` (s
 | `src/planbook.ts` | The buy plan as an Excel workbook with two sheets, so each reads on its own: |
 | `src/quanto.ts` | Reads the two Quanto exports a client sends us each month: |
 | `src/reports.ts` | Reports built from imported Quanto data: overview, supplier/brand/section scorecards, and next-cycle buy plan. |
+| `src/retag.ts` | Retagging: finding price cuts in the data, checking whether each one was justified and whether it worked, and flagging the ones a senior person should look at. |
+| `src/retagbook.ts` | The retagging report as an Excel workbook, to keep each month and hand to the owner, an auditor or a store manager on demand. |
 | `src/seasonality.ts` | Seasonality engine. |
 | `src/security.ts` | Security helpers kept in one place so they can be read and tested together: headers, cookies, password rules, |
 | `src/seed.ts` | Demo data. Generated purchase lots and their sales are loaded through the SAME functions the Quanto importer uses, |
@@ -245,10 +268,14 @@ Company pages are mounted twice: for a customer at the path shown, and for an ad
 | GET | `[/admin/orgs/:id]/suppliers` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/buy-plan` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/clearance` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/retag` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/bundles` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/imports` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/buy-plan/export` | src/pages.ts |
 | GET | `[/admin/orgs/:id]/clearance/export` | src/pages.ts |
 | POST | `[/admin/orgs/:id]/clearance/apply` | src/pages.ts |
+| GET | `[/admin/orgs/:id]/retag/export` | src/pages.ts |
+| POST | `[/admin/orgs/:id]/retag/settings` | src/pages.ts |
 | POST | `[/admin/orgs/:id]/imports` | src/pages.ts |
 | GET | `/login` | src/server.ts |
 | POST | `/login` | src/server.ts |
@@ -278,4 +305,5 @@ Company pages are mounted twice: for a customer at the path shown, and for an ad
 | `PRIORS` | `{"DIWALI":2.3,"PONGAL":1.3,"DASARA":1.14,"AADI":1.06,"MARGAZHI":0.94,"EID":1.08,"BAKRID":1.15,"SCHOOL":1.04,"XMAS":1.03,"TNY":0.96,"GANESH":0.97,"ONAM":1.8,"UGADI":1.15,"VISHU":1.1}` | seasonality.ts | starting whole-shop lift per event (1 = no effect) |
 | `CALENDAR_LAST_YEAR` | `2028` | calendar.ts | last year the lunar festival date table covers |
 | `MAX_ROWS` | `600000` | quanto.ts | most rows accepted in one uploaded file |
+| `RETAG` | `{"minCut":0.05,"minCutRs":10,"after":90,"choices":[60,90,120,150,180],"stillSelling":30,"deepCut":0.4,"quickSale":2,"costMatch":0.02,"minBundleBills":12,"minBundleLift":1.3,"minBundleShare":0.05}` | retag.ts | what counts as a price cut, the flag thresholds, the default agreed retag days, and the bundle thresholds |
 <!-- END GENERATED:constants -->

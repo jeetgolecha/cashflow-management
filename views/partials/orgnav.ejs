@@ -1,8 +1,24 @@
 <%
-  const tabs = [['overview', 'Overview', ''], ['cash-flow', 'Cash flow', '/cash-flow'], ['po-tips', 'Purchase tips', '/po-tips'], ['season', 'Season', '/season'], ['forecast', 'Forecast', '/forecast'], ['clearance', 'Clearance', '/clearance']];
-  if (locals.stock) tabs.push(['buy-plan', 'Buy plan', '/buy-plan'], ['suppliers', 'Suppliers', '/suppliers']);
-  tabs.push(['imports', 'Import data', '/imports']);
+  // One bar instead of a row of buttons: it names the page you are on and opens a grouped menu of every page.
+  const groups = [
+    ['Money', [['overview', 'Overview', '', 'Sales, margin and stock at a glance'], ['cash-flow', 'Cash flow', '/cash-flow', 'What you bought against what you sold'], ['forecast', 'Forecast', '/forecast', 'Expected sales for the next six months']]],
+    ['Buying', [['po-tips', 'Purchase tips', '/po-tips', 'What to buy, by brand, and in what price range'], ['buy-plan', 'Buy plan', '/buy-plan', 'How much to buy this month, by section', 'stock'], ['suppliers', 'Suppliers', '/suppliers', 'Which suppliers and brands sell through', 'stock'], ['season', 'Season', '/season', 'Festivals ahead and how they lift your sales']]],
+    ['Stock and pricing', [['clearance', 'Clearance', '/clearance', 'Old stock to mark down, never below cost'], ['retag', 'Retagging', '/retag', 'Price cuts: red flags, what is due, what worked'], ['bundles', 'Bundles and campaigns', '/bundles', 'Sell slow stock alongside what customers already buy']]],
+    ['Your data', [['imports', 'Import data', '/imports', 'Upload this month\'s sales and stock reports']]],
+  ];
+  let current = 'Overview';
+  groups.forEach(g => g[1].forEach(i => { if (i[0] === tab) current = i[1]; }));
 %>
-<nav class="tabs" aria-label="Company sections">
-  <% tabs.forEach(t => { %><a class="<%= tab === t[0] ? 'on' : '' %>" href="<%= (base + t[2]) || '/' %>"><%= t[1] %></a><% }) %>
-</nav>
+<div class="pagebar">
+  <details class="menu" data-menu>
+    <summary aria-label="Open the menu of pages"><span class="menu-icon" aria-hidden="true"><i></i><i></i><i></i></span><span class="menu-where"><small>You are on</small><b><%= current %></b></span><span class="menu-open">All pages</span></summary>
+    <nav class="menu-panel" aria-label="Company pages">
+      <% groups.forEach(g => { %><div class="menu-group"><span class="menu-head"><%= g[0] %></span>
+        <% g[1].forEach(i => { const locked = i[4] === 'stock' && !locals.stock; %>
+          <% if (locked) { %><span class="menu-item locked"><b><%= i[1] %></b><small>Needs a month-end stock report</small></span>
+          <% } else { %><a class="menu-item<%= tab === i[0] ? ' on' : '' %>" href="<%= (base + i[2]) || '/' %>"<%= tab === i[0] ? ' aria-current="page"' : '' %>><b><%= i[1] %></b><small><%= i[3] %></small></a><% } %>
+        <% }) %></div><% }) %>
+    </nav>
+  </details>
+  <% if (tab !== 'imports') { %><a class="pagebar-cta" href="<%= base %>/imports">Upload reports</a><% } %>
+</div>

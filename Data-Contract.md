@@ -67,15 +67,18 @@ Header text is compared case-insensitively after trimming. If a header appears t
 |---|---|---|---|
 | `BARCODE` | lot id | **yes** | identifies the purchase lot (see DB-Schema.md); text, kept as is, max 60 characters |
 | `BILL DATE` | day | **yes** | `dd-mm-yyyy` text, `dd/mm/yyyy`, `yyyy-mm-dd`, a real Excel date, or an Excel serial number |
-| `BILL NO` | bill | no | traceability only |
+| `BILL NO` | bill | no | which lines were bought together: the Bundles page pairs slow stock with what it is bought with (needs BILL NO on at least 80% of lines; a bill is BILL NO + BILL DATE) |
 | `Qty` | qty | **yes** | pieces or metres sold; **negative for returns**; may be fractional (fabric) |
 | `Value` | value | **yes, unless Taxable is present** | line value **including tax**, after discount |
 | `Taxable` | taxable | **yes, unless Value is present** (the other is derived at 5% tax, with a note) | line value **excluding tax**: the net sales figure used everywhere |
-| `SALE RATE` | mrp | no (0 if missing) | unit list price; discount = `1 − value ÷ (qty × mrp)` |
+| `SALE RATE` | mrp | no (0 if missing) | unit list price; discount = `1 − value ÷ (qty × mrp)`. **A drop in a barcode's SALE RATE between bills is read as a price cut (retag)** on the Retagging page |
 | `PURCHASE RATE` | cost | no | unit purchase rate **before tax**; if missing or not positive it is **estimated as 70% of `SALE RATE`**, so margins on those lines are estimates |
 | `PURCHASE DATE` | purchased | no | the lot's purchase date; if missing the lot's age is measured from its first bill date |
 | `SECTION`, `PRODUCT`, `BRAND`, `SUPPLIER` | names | no (`UNKNOWN` if empty) | grouping everywhere; stored as the client spelled them, trimmed, max 120 characters |
 | `SIZE` | size | no | readymade sizes |
+
+**No customer column is read.** Campaigns to the customers who bought a kind of item need the customer (mobile number) on each bill;
+the Quanto sales report used so far does not carry it, so the Bundles page gives a campaign brief instead and says what to export.
 
 Recognised but **not used**: `PRODUCT GROUP`, `SALE LOCATION`/`STOCK LOCATION`. Ignored entirely: `SALES MAN`, `SALE MONTH`,
 `SUPPLIER CITY`, `Discount`, `%`, `Stock Taxable`, `Stock Cost`, `Margin`, `Mark UP %`, `Mark DN %` and any other column. We
@@ -109,6 +112,11 @@ a stock report the product reconstructs **what was bought each month** (`cashflo
 units still in stock, times the purchase rate. Without a stock report that figure cannot be computed, and the Cash flow page says so.
 
 Duplicate barcodes inside one stock file are summed.
+
+**Every stock file is also kept lot by lot** (`stock_lots`: barcode, qty, sale rate, purchase rate on that date), not only the newest. Two
+consecutive month-end files show a lot whose SALE RATE dropped (a same-tag retag), and a lot that left stock without a sale while a
+cheaper new barcode for the same section, product, brand and supplier, at the same PURCHASE RATE (within 2%), appeared (a new-tag retag,
+**inferred**). How Quanto records a re-barcoding has **not yet been confirmed on a real export**; see Evidence.md 2.8.
 
 ## 5. Quirks seen in real exports (the parser tolerates all of these)
 
