@@ -15,7 +15,7 @@
   --muted: #646767;
   --shadow: 0 5px 20px rgba(13, 13, 63, .08);
   --shadow-hover: 0 20px 50px rgba(13, 13, 63, .15);
-  --wave-light: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320"><path fill="rgba(255,255,255,0.05)" d="M0,96L48,112C96,128,192,160,288,160C384,160,480,128,576,112C672,96,768,96,864,112C960,128,1056,160,1152,160C1248,160,1344,128,1392,112L1440,96L1440,320L0,320Z"></path></svg>');
+  --wave-light: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320" preserveAspectRatio="none"><path fill="rgba(255,255,255,0.05)" d="M0,96L48,112C96,128,192,160,288,160C384,160,480,128,576,112C672,96,768,96,864,112C960,128,1056,160,1152,160C1248,160,1344,128,1392,112L1440,96L1440,320L0,320Z"></path></svg>');
   --head: "Urbanist", system-ui, sans-serif;
   --body: "General Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -297,6 +297,10 @@ tr.lvl-red td:first-child { box-shadow: inset 4px 0 0 #e0562a; } tr.lvl-amber td
 .bundle-head { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; align-items: baseline; }
 .bundle-head b { font: 800 17px var(--head); color: var(--ink); }
 /* the page menu drops below the dark band, so the band must not clip it (its wave never spills out anyway) */
-.hero { overflow: visible; } .hero::before { overflow: hidden; }
+/* overflow stays visible so the page menu can drop below the hero; flow-root keeps the hero's bottom space
+   (without it the menu bar's bottom margin escapes and the dark band ends flush against the bar). */
+.hero { overflow: visible; display: flow-root; }
+/* a fixed-height wave: scaled to the full width it grew taller than the hero on wide screens and cut across the title */
+.hero::before { background-size: 100% 180px; }
 .hero .wrap:has(.menu[open]) { z-index: 30; }
 table.compact td { padding: 9px 10px; } td.item { min-width: 210px; }
