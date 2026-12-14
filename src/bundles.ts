@@ -45,12 +45,15 @@ export function bundlesAndCampaigns(orgId: number) {
     cur = new Set();
   };
   {
-    for (const r of db.prepare("SELECT bill, day, barcode, qty, mrp FROM sales_lines WHERE org_id=? AND day>? AND qty>0 ORDER BY day, bill").iterate(orgId, from) as Iterable<{ bill: string | null; day: string; barcode: string; qty: number; mrp: number }>) {
+    for (const r of db.prepare("SELECT bill, day, barcode, qty, value FROM sales_lines WHERE org_id=? AND day>? AND qty>0 ORDER BY day, bill").iterate(orgId, from) as Iterable<{ bill: string | null; day: string; barcode: string; qty: number; value: number }>) {
       const k = kindOf.get(r.barcode); if (k === undefined) continue;
+      // what the customer paid a piece, not SALE RATE (a sales export carries today's rate, not the bill day's). Free gifts handed out
+      // with a purchase (steel bowls, scheme vouchers at ₹0-1 in a real export) are not something the customer chose: leave them out.
+      const paid = r.value / r.qty; if (paid < RETAG.minBundleRate) continue;
       const id = (r.bill ?? "") + "@" + r.day; if (id !== curBill) { flush(); curBill = id; }
       if (hasBills && r.bill) cur.add(k);
       const m = byMonth.get(k) ?? new Array(12).fill(0); m[+r.day.slice(5, 7) - 1] += r.qty; byMonth.set(k, m);
-      if (r.mrp > 0) { const rr = byRate.get(k) ?? new Map<number, number>(); rr.set(r.mrp, (rr.get(r.mrp) ?? 0) + r.qty); byRate.set(k, rr); }
+      { const rr = byRate.get(k) ?? new Map<number, number>(), p = Math.round(paid); rr.set(p, (rr.get(p) ?? 0) + r.qty); byRate.set(k, rr); }
     }
     flush();
   }

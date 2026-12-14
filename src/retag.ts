@@ -2,7 +2,8 @@
  * Retagging: finding price cuts in the data, checking whether each one was justified and whether it worked, and flagging the ones a senior person should look at.
  *
  * A "retag" is a price cut on stock already bought. Quanto shows it in one of two ways, and both are found here:
- *   same tag  the barcode keeps its number but its SALE RATE drops (seen on bills, or between two stock reports);
+ *   same tag  the barcode keeps its number but its SALE RATE drops between two dated stock reports (never read from bills:
+ *             a sales export carries each barcode's rate as at the export, not on the bill date);
  *   new tag   an old barcode disappears from stock without being sold, and a cheaper new barcode for the same item
  *             (same section, product, brand, supplier and purchase rate) appears at the same time. This link is
  *             INFERRED, never certain, and is always labelled so.
@@ -23,6 +24,7 @@ export const RETAG = {
   costMatch: 0.02,                 // new-tag match: purchase rate within 2%
   minBundleBills: 12, minBundleLift: 1.3,   // bundles: bought together on at least this many bills, and this much more often than chance
   minBundleShare: 0.05,            // and on at least 5% of the partner's bills, or the offer would rarely be used
+  minBundleRate: 20,               // a line paid under ₹20 a piece is a free gift or a scheme voucher, not a product chosen: left out of bundles
 };
 
 const DAY = 864e5;
@@ -106,6 +108,12 @@ export function newTagRetags(orgId: number) {
   }
   type Row = { qty: number; mrp: number; cost: number };
   const snapAt = (s: string) => { const m = new Map<string, Row>(); for (const r of db.prepare("SELECT barcode, qty, mrp, cost FROM stock_lots WHERE org_id=? AND snap=?").iterate(orgId, s) as Iterable<Row & { barcode: string }>) m.set(r.barcode, { qty: r.qty, mrp: r.mrp, cost: r.cost }); return m; };
+  // Real exports showed half the lots missing from one stock report reappear in a later one or sell later (moved between floors or
+  // branches, or left off that report), so a lot counts as gone only if no later report lists it and it never sells again.
+  const lastSnap = new Map<string, string>(), lastSale = new Map<string, string>();
+  for (const r of db.prepare("SELECT barcode, MAX(snap) s FROM stock_lots WHERE org_id=? GROUP BY barcode").iterate(orgId) as Iterable<{ barcode: string; s: string }>) lastSnap.set(r.barcode, r.s);
+  for (const r of db.prepare("SELECT barcode, MAX(day) d FROM sales_lines WHERE org_id=? GROUP BY barcode").iterate(orgId) as Iterable<{ barcode: string; d: string }>) lastSale.set(r.barcode, r.d);
+  const latest = snaps[snaps.length - 1];
   let prev = snapAt(snaps[0]);
   for (let i = 1; i < snaps.length; i++) {
     const s0 = snaps[i - 1], s1 = snaps[i], cur = snapAt(s1);
@@ -116,7 +124,8 @@ export function newTagRetags(orgId: number) {
     const gone: { b: string; loss: number; mrp: number; cost: number; key: number }[] = [];
     for (const [b, r] of prev) {
       const loss = r.qty - Math.max(0, sold.get(b)?.q ?? 0) - (cur.get(b)?.qty ?? 0), lk = lotKind.get(b);
-      if (loss >= 0.999 && lk) gone.push({ b, loss, mrp: r.mrp, cost: r.cost, key: lk.k });
+      if (loss < 0.999 || !lk || (lastSnap.get(b) ?? "") > s1 || (lastSale.get(b) ?? "") > s1) continue;
+      gone.push({ b, loss, mrp: r.mrp, cost: r.cost, key: lk.k });
     }
     if (!gone.length) { prev = cur; continue; }
     // barcodes first seen in this window (in this stock report or sold in it, not in the earlier report), for the same kinds of item only
@@ -138,7 +147,7 @@ export function newTagRetags(orgId: number) {
       if (c) {
         used.add(c.b);
         pairs.push({ oldB: g.b, newB: c.b, since: s0, on: c.first < s1 ? c.first : s1, units: Math.min(g.loss, c.units), likely: c.purchased <= s0 });
-      } else {
+      } else if (s1 < latest) {   // missing from the latest report alone is not yet confirmed: the next report may list it again
         const [section, product, brand, supplier] = kinds[g.key].split("|");
         missing.push({ barcode: g.b, section, product, brand, supplier, units: g.loss, cost: g.loss * g.cost, from: s0, to: s1 });
       }
@@ -161,9 +170,11 @@ export function findRetags(orgId: number) {
   const asOf = dataDate(orgId), stock = hasStock(orgId), after = retagAfter(orgId);
   const through = one<{ d: string | null }>("SELECT MAX(day) d FROM sales_lines WHERE org_id=?", orgId)?.d ?? asOf;
 
-  // 1. same-tag cuts: barcodes whose sale rate was ever lower than before, on bills or stock reports
-  const cand = all<{ barcode: string }>(`SELECT barcode FROM (SELECT barcode, mrp FROM sales_lines WHERE org_id=? AND mrp>0 UNION ALL SELECT barcode, mrp FROM stock_lots WHERE org_id=?)
-    GROUP BY barcode HAVING MAX(mrp) - MIN(mrp) >= ? AND MIN(mrp) <= MAX(mrp) * ?`, orgId, orgId, RETAG.minCutRs, 1 - RETAG.minCut).map((r) => r.barcode);
+  // 1. same-tag cuts: barcodes whose sale rate dropped between dated stock reports. Not from bills: a real Quanto sales export carries
+  //    each barcode's sale rate as at the export, not on the bill date (it matched the latest stock report on every barcode), so a
+  //    bill's SALE RATE says nothing about when a price changed. What a customer actually paid is the bill's value.
+  const cand = all<{ barcode: string }>(`SELECT barcode FROM stock_lots WHERE org_id=?
+    GROUP BY barcode HAVING MAX(mrp) - MIN(mrp) >= ? AND MIN(mrp) <= MAX(mrp) * ?`, orgId, RETAG.minCutRs, 1 - RETAG.minCut).map((r) => r.barcode);
   // 2. new-tag retags, from consecutive stock reports
   const nt = stock ? newTagRetags(orgId) : { pairs: [], missing: [], skipped: 0, snaps: 0 };
 
@@ -182,10 +193,12 @@ export function findRetags(orgId: number) {
     const old = lots.get(o.oldBarcode ?? o.barcode) ?? l;
     const purchased = old.purchased < l.purchased ? old.purchased : l.purchased;
     const before = salesOf.get(old.barcode) ?? [];
-    const lastBefore = before.filter((s) => s.qty > 0 && s.day < o.on && (o.how === "new" || s.mrp > o.newPrice * 1.001)).at(-1)?.day;
-    const soldBefore30 = before.filter((s) => s.day < o.on && s.day >= addDays(o.on, -30) && (o.how === "new" || s.mrp > o.newPrice * 1.001)).reduce((a, s) => a + s.qty, 0);
-    const atNew = (salesOf.get(o.barcode) ?? []).filter((s) => s.day >= o.on && (!o.until || s.day < o.until) && s.mrp <= o.newPrice * 1.001 && s.mrp > 0);
-    const within = (w: number) => (days(o.on, through) >= w ? atNew.filter((s) => days(o.on, s.day) < w).reduce((a, s) => a + s.qty, 0) : null);
+    // sales are split by date only (a bill's SALE RATE is today's price, see above): before the new price was seen, and from then on
+    const lastBefore = before.filter((s) => s.qty > 0 && s.day < o.on).at(-1)?.day;
+    const soldBefore30 = before.filter((s) => s.day < o.on && s.day >= addDays(o.on, -30)).reduce((a, s) => a + s.qty, 0);
+    const atNew = (salesOf.get(o.barcode) ?? []).filter((s) => s.day >= o.on && (!o.until || s.day < o.until));
+    // net of returns, never below zero (a return of a piece sold earlier showed as "-2 sold" on real data)
+    const within = (w: number) => (days(o.on, through) >= w ? Math.max(0, atNew.filter((s) => days(o.on, s.day) < w).reduce((a, s) => a + s.qty, 0)) : null);
     const in30 = atNew.filter((s) => days(o.on, s.day) < 30);
     // pieces at the new price: stock at the first report on or after the cut, plus what sold at the new price before it
     const snapAfter = (stockOf.get(o.barcode) ?? []).find((s) => s.snap >= o.on && s.mrp <= o.newPrice * 1.001);
@@ -216,8 +229,7 @@ export function findRetags(orgId: number) {
   };
 
   for (const b of cand) {
-    const obs: Obs[] = [...(salesOf.get(b) ?? []).filter((s) => s.mrp > 0).map((s) => ({ day: s.day, mrp: s.mrp, src: "bill" as const })), ...(stockOf.get(b) ?? []).map((s) => ({ day: s.snap, mrp: s.mrp, src: "stock" as const }))]
-      .sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : x.src === "stock" ? -1 : 1));
+    const obs: Obs[] = (stockOf.get(b) ?? []).map((s) => ({ day: s.snap, mrp: s.mrp, src: "stock" as const }));
     if (obs.length < 2) continue;
     let price = obs[0].mrp, lastAt = obs[0].day;
     const cuts: { since: string; on: string; from: number; to: number; basis: "bill" | "stock" }[] = [];

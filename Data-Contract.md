@@ -71,7 +71,7 @@ Header text is compared case-insensitively after trimming. If a header appears t
 | `Qty` | qty | **yes** | pieces or metres sold; **negative for returns**; may be fractional (fabric) |
 | `Value` | value | **yes, unless Taxable is present** | line value **including tax**, after discount |
 | `Taxable` | taxable | **yes, unless Value is present** (the other is derived at 5% tax, with a note) | line value **excluding tax**: the net sales figure used everywhere |
-| `SALE RATE` | mrp | no (0 if missing) | unit list price; discount = `1 − value ÷ (qty × mrp)`. **A drop in a barcode's SALE RATE between bills is read as a price cut (retag)** on the Retagging page |
+| `SALE RATE` | mrp | no (0 if missing) | unit list price **as at the export, not on the bill date** (on the first client's 19 files it never varied for a barcode and matched the latest stock report on every barcode); discount = `1 − value ÷ (qty × mrp)`, so for a lot whose price changed the discount is measured against today's price. **Never read as price history**: price cuts come from stock reports only. What a customer paid is `Value ÷ Qty` |
 | `PURCHASE RATE` | cost | no | unit purchase rate **before tax**; if missing or not positive it is **estimated as 70% of `SALE RATE`**, so margins on those lines are estimates |
 | `PURCHASE DATE` | purchased | no | the lot's purchase date; if missing the lot's age is measured from its first bill date |
 | `SECTION`, `PRODUCT`, `BRAND`, `SUPPLIER` | names | no (`UNKNOWN` if empty) | grouping everywhere; stored as the client spelled them, trimmed, max 120 characters |
@@ -116,7 +116,9 @@ Duplicate barcodes inside one stock file are summed.
 **Every stock file is also kept lot by lot** (`stock_lots`: barcode, qty, sale rate, purchase rate on that date), not only the newest. Two
 consecutive month-end files show a lot whose SALE RATE dropped (a same-tag retag), and a lot that left stock without a sale while a
 cheaper new barcode for the same section, product, brand and supplier, at the same PURCHASE RATE (within 2%), appeared (a new-tag retag,
-**inferred**). How Quanto records a re-barcoding has **not yet been confirmed on a real export**; see Evidence.md 2.8.
+**inferred**). On the first client's export a new tag kept the old lot's PURCHASE DATE in 32 of 71 matches, so both happen. A lot
+**missing from one stock report is often not gone**: half of them were listed again in a later report or sold later (moved between floors
+or branches, or left off that report), so a lot counts as gone only if no later report lists it and it never sells again; see Evidence.md 2.8.
 
 ## 5. Quirks seen in real exports (the parser tolerates all of these)
 

@@ -107,11 +107,30 @@ listed the removed stock as "gone without a sale". On a generated company at abo
 226,000 lots, 12 stock files) the retag page took about 8 seconds and the bundle page about 4 on first view, peak memory under 500 MB;
 results are then cached until the next import.
 
+**Run on the first client's real export (December 2026)**: 19 monthly sales files (May 2025 to November 2026, 705,000 lines,
+88,000 bills) and 16 stock reports, loaded through the importer into a throwaway database. Retag page 4.2 s, bundles 1.7 s. Three
+assumptions were **wrong** and are fixed:
+1. *A bill's SALE RATE is not the price on the bill date.* Across all 19 files no barcode ever had two sale rates, and the rate matched
+   the latest stock report on every barcode (older reports: 97% to 99%). It is the rate as at the export. Reading drops from bills
+   produced **1,923 "retags", mostly false** (a bill rate compared with an older stock report's rate). Example: a lot listed at ₹599
+   on two stock reports was billed at ₹299.50 in July (a counter discount: the bill value), and retagged to ₹375 by the September report.
+   Price history now comes from stock reports only: **314 retags** (243 same tag, 71 new tag), 91 red, 128 amber.
+2. *A lot missing from one stock report is often not gone.* 24,560 lots (₹2.38 crore at cost) looked "gone without a sale"; 12,445 of
+   them were listed again in a later report and 11,499 sold later. Counting only lots never listed again and never sold again, and not
+   the latest report's gaps: **8,590 lots, ₹65 lakh**, still unexplained (returns, branch transfers, or loss: the client must say).
+3. *Bills hold free gifts.* Steel bowls, containers and a scheme voucher are billed at ₹0 to ₹1 and paired with everything; the voucher
+   was offered as a bundle partner. Lines paid under ₹20 a piece are now left out of bundles.
+
+Also seen: a new tag kept the old lot's PURCHASE DATE in 32 of 71 matches, so Quanto re-barcoding does both. Of the 91 below-cost cuts,
+45 were on lots over a year old (old stock cleared below cost) and 3 on lots under 90 days. The bundles found make retail sense
+(gents shirt with pant, saree with inskirt or lining cloth, tops with leggings). **None of these counts has been checked against the
+client's own knowledge yet**; do that before quoting them.
+
 **What has not been tested, and so must not be claimed.**
-- **How Quanto records a re-barcoding is unconfirmed.** Same-tag cuts read SALE RATE as exported; new-tag cuts are an **inferred match**
+- **Whether each match is right is unconfirmed.** Same-tag cuts read SALE RATE from stock reports; new-tag cuts are an **inferred match**
   (old barcode gone unsold, new cheaper barcode with the same section, product, brand, supplier and purchase rate within 2%). Check a
-  real client's re-barcoded items against the Retagging page before quoting any count, and record here how Quanto shows them (does the new
-  barcode keep the old PURCHASE DATE?). If a new tag gets a fresh purchase date, retags also inflate the "fresh share" used by purchase
+  real client's re-barcoded items against the Retagging page before quoting any count. A new tag kept the old PURCHASE DATE in 32
+  of 71 matches on the first client's export, so it varies. Where a new tag gets a fresh purchase date, retags also inflate the "fresh share" used by purchase
   tips; measure that too.
 - The flags are **rules a person checks**, not predictions; no walk-forward test applies. Their thresholds (40% deep, 2 days, 30 days
   still selling) are starting choices.

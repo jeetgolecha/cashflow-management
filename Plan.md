@@ -56,6 +56,9 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 - **SQLite can pick the wrong index**: an `EXISTS` over `sales_lines` by barcode and date used the date index and took minutes; `INDEXED BY sales_org_barcode` fixed it. Check `EXPLAIN QUERY PLAN` for new queries over `sales_lines`.
 - Reading a whole year of bill lines with `all()` used over 1 GB at full scale; stream with `.iterate()` and keep keys as small integers.
 - The dark hero band had `overflow: hidden`, which cut off the page menu's dropdown; it is now `visible`.
+- **A sales export's SALE RATE is today's price, not the bill day's.** Reading price drops from bills invented 1,923 "retags" on real data (314 real ones, from stock reports). Price history comes from dated stock reports; what a customer paid is `Value ÷ Qty`.
+- **A lot missing from one stock report is often not gone**: half came back in a later report or sold later. Confirm against later reports before calling stock lost.
+- **Bills hold free gifts** (steel bowls, scheme vouchers at ₹0–1); leave lines paid under ₹20 out of anything about what customers chose.
 - On macOS, `sed -i` needs `''`, and paths with `/` break `s/…/…/`; use Python or a different delimiter for edits.
 
 ## 4. What exists (done)
@@ -88,7 +91,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 7c. **Cash flow follow-ups**: ask for supplier payment terms to turn purchases into payments; add a rolling 3-month view; validate on a second client.
 7a. **Login throttle behind a proxy**: done as the `TRUST_PROXY` setting (Runbook.md section 6).
 
-7d. **Confirm retag detection on a real client export** before quoting any retag figure: how Quanto shows a re-barcoded item (new barcode? same PURCHASE DATE?), and whether new-tag matches are right (Evidence.md 2.8). If Quanto has a price-revision or re-barcode log with the user who made it, read it: that would name who changed each price and replace the inferred match.
+7d. **Confirm retag detection with the client** before quoting any retag figure. Run on the first client's export (Evidence.md 2.8): price history comes from stock reports only, re-barcoding happens both with the old and a new PURCHASE DATE, and stock reports leave lots out temporarily. Still to do: the client checks 5–10 retags they know of, and the larger "gone without a sale" lots (are they returns or branch transfers?). If Quanto has a price-revision or re-barcode log with the user who made it, read it: that would name who changed each price and replace the inferred match.
 
 ### P1: product depth
 7. **Cache report results** per company and invalidate on import (pages take 2–7 s at full scale; the buy plan is slowest).
@@ -132,6 +135,7 @@ Sample logins (generated data only): admin `admin@demo.test` / `Admin#12345`; Sh
 | Security review fixes are recorded in Security.md, and the CSRF exemption is only the two upload routes | The first version exempted every multipart request, which let another site delete a user with no token. |
 | Production never seeds demo data | The demo passwords are public; a production start must create only the admin named in the environment. |
 | Sample data through the importer | Exercises the real path and keeps the demo honest. |
+| Price cuts are read from stock reports only, and a sales-only company sees none | Real exports showed a bill's SALE RATE is the rate at export time; a cut read from bills would be invented. Saying "upload a stock report" is honest; a wrong list is not. |
 | Retag flags are prompts, never accusations | The data does not say who changed a price, and a new-tag match is inferred. The page says "ask who changed it and check the bill". |
 | A cut is due only after the agreed days in stock **and** without a sale | The founder's rule (90 or 120 days, per client); cutting younger or still-selling stock gives margin away for nothing. |
 | Lot-level stock history kept in a new table, added without a schema-version bump | Needed to see cuts between month-ends; `CREATE IF NOT EXISTS` keeps the data already held, so nobody's history is wiped. |

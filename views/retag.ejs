@@ -25,7 +25,7 @@
 </section>
 <main class="wrap">
 <% if (msg) { %><p class="alert ok"><%= msg %></p><% } %>
-<% if (!r.stock) { %><p class="alert warn">You upload sales only. Price cuts are found from your bills, so stock that was cut and has not sold yet is invisible, new-tag retags can't be seen, and the "due for a retag" list needs a stock report. Upload a month-end stock report each month to see all of it.</p><% } %>
+<% if (!r.stock) { %><p class="alert warn">You upload sales only, so price cuts can't be found yet. A sales report shows each item at today's price, not the price on the day it sold, so cuts are found by comparing month-end stock reports. Upload a month-end stock report each month: cuts show from the second one, and the "due for a retag" list from the first.</p><% } %>
 
 <section class="card">
   <span class="eyebrow dark">The rule</span><h2>When to retag, and when not to</h2>
@@ -82,7 +82,7 @@
         <td class="small num"><%= x.on %></td><td class="r num"><%= money(x.oldPrice) %> → <%= money(x.newPrice) %></td><td class="r"><%= num(x.qty, 1) %><%= x.qtyKnown ? '' : '+' %></td>
         <td class="r"><%= num(x.soldBefore30, 1) %></td><td class="r"><%- sold(x.sold7) %></td><td class="r"><%- sold(x.sold30) %></td><td class="r num"><%= short(x.cash30) %></td></tr>
     <% }) %></tbody></table></div>
-  <p class="muted small">The latest 12 cuts that are at least 30 days old; every cut is in the Excel report. "Cut seen" is the first day the lower price shows on a bill or a stock report; the change may be a little earlier. A "+" means pieces are counted from bills only, because no stock report has followed yet.</p>
+  <p class="muted small">The latest 12 cuts that are at least 30 days old; every cut is in the Excel report. "Cut seen" is the date of the first stock report that shows the lower price (or the first bill of a new tag); the change was made between that report and the one before. Sales are counted from that date. A "+" means pieces are counted from bills only, because no stock report has followed yet.</p>
 </section>
 
 <section class="card">
@@ -114,7 +114,7 @@
 <section class="card">
   <span class="eyebrow dark">Loss check</span><h2>Stock that left without a sale</h2>
   <% if (r.snaps < 2) { %><p>This needs two stock reports in a row. It fills in from your next month-end stock report.</p><% } else { %>
-  <p><b><%= num(r.missing.length) %> lots</b> (<%= short(r.missing.reduce((a, m) => a + m.cost, 0)) %> at cost) were in one stock report and gone by the next, with no sale and no cheaper new tag to explain it. It could be a return to the supplier, a move to another branch, or missing stock. Check the largest first.</p>
+  <p><b><%= num(r.missing.length) %> lots</b> (<%= short(r.missing.reduce((a, m) => a + m.cost, 0)) %> at cost) were in one stock report and gone by the next, with no sale, no cheaper new tag to explain it, and no later report listing them again. Lots missing only from your latest report are not counted yet, since the next report often lists them again. It could be a return to the supplier, a move to another branch, or missing stock. Check the largest first.</p>
   <% if (r.missing.length) { %><div class="scroll"><table class="compact"><thead><tr><th>Item</th><th>Barcode</th><th class="r">Pieces</th><th class="r">At cost</th><th>Between</th></tr></thead><tbody>
     <% r.missing.slice(0, 15).forEach(m => { %><tr><td><%= m.product %> · <%= m.brand %><div class="muted small"><%= m.section %> · <%= m.supplier %></div></td><td class="small"><%= m.barcode %></td><td class="r"><%= num(m.units, 1) %></td><td class="r"><%= money(m.cost) %></td><td class="small num"><%= m.from %> and <%= m.to %></td></tr><% }) %>
   </tbody></table></div><% } %>
