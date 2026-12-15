@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Express, NextFunction, Request, Response } from "express";
 import multer from "multer";
-import { all, one } from "./db.ts";
+import { all, changes, one } from "./db.ts";
 import { applyBatch, batchCsv, batchLots, clearanceView, GST, LADDER } from "./clearance.ts";
 import { startImport } from "./importer.ts";
 import { snapshotDateFromName } from "./quanto.ts";
@@ -162,7 +162,7 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
   });
   app.post(prefix + "/retag/settings", requireLogin, guard, (req, res) => {
     const org = resolve(req, res); if (!org) return void notFound(res);
-    const v = Number(req.body.after), ok = setRetagAfter(org.id, v);
+    const v = Number(req.body.after), ok = setRetagAfter(org.id, v, res.locals.auth.email);
     audit("retag_rule_changed", req, { org: org.id, by: res.locals.auth.email, after: ok ? v : null });
     flash(res, "msg", ok ? `Saved: a lot is due for a retag after ${v} days in stock with no sale.` : "Choose one of the listed numbers of days.");
     res.redirect(`${base(org)}/retag`);
@@ -174,12 +174,12 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
   page("/supplier-review", (org, req, res) => {
     if (!hasStock(org.id)) return void res.redirect(`${base(org)}/po-tips`);
     const show = ["all", "grow", "review"].includes(String(req.query.show)) ? String(req.query.show) : "all";
-    res.render("supplierreview", { ...common(org, "supplier-review"), r: reviewData(org), show, rule: SUPPLIER, band, msg: takeFlash(res).msg });
+    res.render("supplierreview", { ...common(org, "supplier-review"), r: reviewData(org), history: changes(org.id, ["group", "brand", "checked"]), show, rule: SUPPLIER, band, msg: takeFlash(res).msg });
   });
   app.get(prefix + "/supplier-review/export", requireLogin, guard, async (req, res) => {
     const org = resolve(req, res); if (!org) return void notFound(res);
     if (!hasStock(org.id)) return void res.redirect(`${base(org)}/po-tips`);
-    const r = reviewData(org), book = await supplierWorkbook(org.name, r);
+    const r = reviewData(org), book = await supplierWorkbook(org.name, r, changes(org.id, ["group", "brand", "checked"], 1000));
     audit("supplier_report_downloaded", req, { org: org.id, by: res.locals.auth.email });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="supplier-review-${r.asOf}.xlsx"`);
@@ -211,7 +211,8 @@ export function mountOrgPages(app: Express, o: { prefix: string; resolve: Resolv
     const org = resolve(req, res); if (!org) return void notFound(res);
     const name = text(req.body.name, 120), note = text(req.body.note, 160), undo = !!req.body.undo;
     const exists = !!one("SELECT 1 FROM lots WHERE org_id=? AND supplier=? LIMIT 1", org.id, name) || !!one("SELECT 1 FROM supplier_tags WHERE org_id=? AND kind='group' AND value=? LIMIT 1", org.id, name);
-    if (exists) setTag(org.id, "checked", name, undo ? null : `${note || "Validation form checked"} (${new Date().toISOString().slice(0, 10)})`, res.locals.auth.email);
+    if (exists && !undo && !note) { flash(res, "msg", `Enter the validation form number or reference for ${name}, so the check can be traced.`); return void res.redirect(`${base(org)}/supplier-review#new`); }
+    if (exists) setTag(org.id, "checked", name, undo ? null : `${note} (${new Date().toISOString().slice(0, 10)})`, res.locals.auth.email);
     audit("supplier_checked", req, { org: org.id, by: res.locals.auth.email, supplier: name, undo });
     flash(res, "msg", exists ? (undo ? `Cleared the check on ${name}.` : `Recorded: ${name}'s validation form was checked.`) : "That supplier is not in your data.");
     res.redirect(`${base(org)}/supplier-review#new`);

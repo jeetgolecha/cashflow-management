@@ -7,7 +7,7 @@ db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous
 export const SCHEMA_VERSION = 5;
 
 const TABLES = [
-  "supplier_tags", "stock_lots", "org_settings", "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
+  "change_log", "supplier_tags", "stock_lots", "org_settings", "lots", "clearance_actions", "sales_lines", "stock_snapshots", "imports",
   "items", "sales", "sessions", "users", "orgs",
 ];
 
@@ -97,6 +97,15 @@ CREATE TABLE IF NOT EXISTS supplier_tags (
   by TEXT NOT NULL, at TEXT NOT NULL,
   PRIMARY KEY (org_id, kind, name)
 ) WITHOUT ROWID;
+-- Change history of the owner's decisions (supplier groups, brand class, validation checks, the retag rule), with the old and the
+-- new value, who and when: never updated or deleted, so a decision can always be traced (as ERP change documents are). Added
+-- without a SCHEMA_VERSION bump: CREATE IF NOT EXISTS keeps data already held.
+CREATE TABLE IF NOT EXISTS change_log (
+  id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id),
+  object TEXT NOT NULL, key TEXT NOT NULL, old TEXT, new TEXT,
+  by TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS change_log_org ON change_log(org_id, id);
 `;
 
 function migrate() {
@@ -127,4 +136,14 @@ export function one<T>(sql: string, ...params: Param[]): T | undefined {
 }
 export function run(sql: string, ...params: Param[]) {
   return db.prepare(sql).run(...params);
+}
+
+/** Records one change to an owner decision, old and new value (null = not set). Append-only. */
+export function logChange(orgId: number, object: string, key: string, old: string | null, now: string | null, by: string) {
+  if (old === now) return;
+  run("INSERT INTO change_log(org_id,object,key,old,new,by,at) VALUES(?,?,?,?,?,?,datetime('now'))", orgId, object, key, old, now, by);
+}
+export function changes(orgId: number, objects: string[], limit = 50) {
+  return all<{ object: string; key: string; old: string | null; new: string | null; by: string; at: string }>(
+    "SELECT object, key, old, new, by, at FROM change_log WHERE org_id=? AND object IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT ?", orgId, JSON.stringify(objects), limit);
 }

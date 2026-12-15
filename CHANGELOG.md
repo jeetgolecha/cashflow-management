@@ -4,6 +4,7 @@ _Generated from `git log` by `npm run docs:gen` on every commit (the newest comm
 
 | Commit | Date | Change |
 |---|---|---|
+| `258e23e` | 2026-12-14 | Add Supplier review: ranking by tested 60-day sell-through, money stuck, slow reorders, cost creep, like-for-like, brands, new suppliers, supplier groups |
 | `950330f` | 2026-12-14 | Fix retag and bundle detection after testing on a real client export |
 | `0ee013a` | 2026-12-14 | Fix the page header: keep space below the menu bar and a fixed-height wave |
 | `3552131` | 2026-12-14 | Add the build principle: first principles, from the shop owner's standpoint |

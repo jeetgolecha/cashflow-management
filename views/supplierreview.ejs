@@ -107,7 +107,7 @@
       <td class="r <%= x.dearer !== null && x.dearer > 0.03 ? 'strong' : '' %>"><%= x.dearer === null ? '—' : (x.dearer > 0.005 ? '+' + (x.dearer * 100).toFixed(1) + ' pts dearer' : x.dearer < -0.005 ? (x.dearer * 100).toFixed(1) + ' pts cheaper' : 'same') %></td>
       <td class="small"><%= x.linked.length ? x.linked.map(l => l.name + ' (' + l.why + ')').join('; ') : '—' %></td>
       <td><% if (x.checked) { %><span class="chip ok">Checked</span><div class="muted small"><%= x.checked %></div><form method="post" action="<%= base %>/supplier-review/check" class="mini"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="name" value="<%= x.name %>"><input type="hidden" name="undo" value="1"><button class="linkbtn small">Undo</button></form>
-        <% } else { %><form method="post" action="<%= base %>/supplier-review/check" class="mini"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="name" value="<%= x.name %>"><input name="note" placeholder="Checked by, note" maxlength="160" class="sm"><button class="primary sm">Mark checked</button></form><% } %></td></tr><% }) %>
+        <% } else { %><form method="post" action="<%= base %>/supplier-review/check" class="mini"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="name" value="<%= x.name %>"><input name="note" placeholder="Form no. or reference" maxlength="160" class="sm" required><button class="primary sm">Mark checked</button></form><% } %></td></tr><% }) %>
   </tbody></table></div>
   <p class="muted small">"Cost vs others": its purchase rate as a share of the tag price, against the middle of other suppliers for the same section, product and tag band (points of the tag price). Showing <%= Math.min(20, r.newSup.length) %> of <%= r.newSup.length %>, largest first; the Excel report lists all.</p><% } %>
 </section>
@@ -127,6 +127,14 @@
     </form>
   <% }) %>
   <p class="muted small">Suggestions are only a starting point: two firms can share a word by chance. Nothing is grouped until you save it.</p>
+</section>
+
+<section class="card" id="history">
+  <span class="eyebrow dark">Change history</span><h2>Who changed what, and when</h2>
+  <p>Every group, brand class and validation check you save or remove is kept here with the old and new value. Nothing in this list can be edited or deleted, so any decision can be traced later.</p>
+  <% if (history.length) { %><div class="scroll"><table class="compact"><thead><tr><th>When (UTC)</th><th>What</th><th>Supplier or brand</th><th>Was</th><th>Now</th><th>By</th></tr></thead><tbody>
+    <% history.forEach(c => { %><tr><td class="small"><%= c.at.slice(0, 16) %></td><td class="small"><%= ({ group: 'Group', brand: 'Brand class', checked: 'Form check' })[c.object] || c.object %></td><td class="item"><%= c.key %></td><td class="small muted"><%= c.old ?? '(not set)' %></td><td class="small"><%= c.new ?? '(removed)' %></td><td class="small"><%= c.by %></td></tr><% }) %>
+  </tbody></table></div><p class="muted small">The latest 50 changes. The Excel download has all of them.</p><% } else { %><p class="muted">No changes yet.</p><% } %>
 </section>
 
 <section class="card">

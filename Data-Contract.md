@@ -144,6 +144,8 @@ a sales file with more than 5% of its lines outside the main month (web); a mont
 ## 7. How a loaded file changes the data
 
 - **Sales file**: the sales for its date range (the whole calendar month for web uploads) are deleted and replaced in one transaction; lots seen for the first time are created with `qty = 0`; every lot's `last_sale` is recomputed.
+- **Replacing a month** reports the net sales held before and after (for example "net sales were ₹1,81,42,110, now ₹1,79,90,000 (−₹1,52,110)"), so a correction can be reconciled.
+- **Plausibility check on stock**: a lot whose purchase rate is more than `COST_SLIP` (1.5) times its sale rate is still loaded, with a warning naming an example barcode. A markdown rarely goes that far, so it is almost always a keying slip (on the first client's files: 26 to 59 lots a report, cost on average 2.5 times the tag). Purchase rate above sale rate by less than that is not flagged: it can be a genuine clearance price.
 - **Stock file, newest date**: becomes the current stock. Lots listed get their `qty`; lots not listed are set to 0.
 - **Stock file, older date**: only adds a point to the stock trend.
 Details: [DB-Schema.md](DB-Schema.md), "Rules the data must obey".

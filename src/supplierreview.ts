@@ -11,7 +11,7 @@
  * day's; Evidence 2.8). What a customer PAID is the bill value. Markdown = 1 - paid / tag. Lines paid under ₹20 a piece are free
  * gifts and are left out (RETAG.minBundleRate).
  */
-import { all, db, one, run } from "./db.ts";
+import { all, db, logChange, one, run } from "./db.ts";
 import { addDays, daysBetween } from "./calendar.ts";
 import { dataDate } from "./reports.ts";
 import { RETAG } from "./retag.ts";
@@ -53,6 +53,8 @@ export function tags(orgId: number, kind: TagKind) {
   return new Map(all<{ name: string; value: string }>("SELECT name, value FROM supplier_tags WHERE org_id=? AND kind=?", orgId, kind).map((r) => [r.name, r.value]));
 }
 export function setTag(orgId: number, kind: TagKind, name: string, value: string | null, by: string) {
+  const old = one<{ value: string }>("SELECT value FROM supplier_tags WHERE org_id=? AND kind=? AND name=?", orgId, kind, name)?.value ?? null;
+  logChange(orgId, kind, name, old, value || null, by);
   if (value === null || value === "") run("DELETE FROM supplier_tags WHERE org_id=? AND kind=? AND name=?", orgId, kind, name);
   else run(`INSERT INTO supplier_tags(org_id, kind, name, value, by, at) VALUES(?,?,?,?,?,datetime('now'))
     ON CONFLICT(org_id, kind, name) DO UPDATE SET value=excluded.value, by=excluded.by, at=excluded.at`, orgId, kind, name, value, by);

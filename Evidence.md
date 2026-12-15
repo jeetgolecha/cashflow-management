@@ -162,6 +162,16 @@ slow items bought again (41 items, six months), ₹0.9 lakh paid extra through c
 returning suppliers. Supplier groups were **not** applied in the test, so it does not depend on anyone's tagging. Not yet checked with
 the client: whether the suggested groups and new-supplier links are right.
 
+### 2.10 Data plausibility checks against ERP practice (first client's 16 stock reports, December 2026)
+
+- **Purchase rate edited after goods-in?** 7,449 barcode-to-barcode changes of purchase rate between consecutive stock reports, but
+  7,414 of them are under 1% (rounding) and only 12 move more than 3%. Net effect about ₹12,000 across a year. Not a control gap; no check added.
+- **Purchase rate far above the sale rate**: 26 to 59 lots a report (cost on average 2.5 times the tag, about ₹12,000 at cost in the
+  latest report). Almost always keying slips, so stock imports now warn when cost is over 1.5 times the sale rate (`COST_SLIP`).
+  Smaller gaps are left alone: a clearance price can genuinely be below cost.
+- **Sales lines with purchase rate above sale rate** (3,742 of 718,447): not flagged, because a sales export's SALE RATE is the
+  rate at export time (2.8), often after a markdown.
+
 ## 3. Things that were tried and failed (so they are not tried again)
 
 | Idea | Why it failed |

@@ -29,6 +29,7 @@ orgs (1) ───< users            admins have org_id = NULL
   ├────< stock_lots         (lot-level stock on every stock date: the history for retag detection)
   ├────< org_settings       (one row per setting a company chose)
   └────< supplier_tags      (the owner's supplier groups, brand choices and new-supplier checks)
+  └────< change_log         (append-only history of those choices and the retag rule: old, new, who, when)
 
 users (1) ───< sessions        ON DELETE CASCADE
 ```
@@ -182,7 +183,21 @@ files with the command-line importer to fill it backwards).
 | `by`, `at` | TEXT NOT NULL | who saved it and when (also written to the audit log) |
 
 Added without a `SCHEMA_VERSION` bump (`CREATE TABLE IF NOT EXISTS`). Only names present in the company's own `lots` are accepted. Removing a
-row returns the item to the automatic choice.
+row returns the item to the automatic choice. A validation check needs a form number or reference; a blank note is refused.
+
+### `change_log`: change history of the owner's decisions
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER PRIMARY KEY | order of changes |
+| `org_id` | INTEGER NOT NULL → `orgs.id` | |
+| `object` | TEXT NOT NULL | `group`, `brand`, `checked` (a `supplier_tags` kind) or `retag_after` (the retag rule) |
+| `key` | TEXT NOT NULL | the supplier or brand name; `days` for the retag rule |
+| `old`, `new` | TEXT | the value before and after; NULL = not set / removed |
+| `by`, `at` | TEXT NOT NULL | who and when (UTC) |
+
+**Append-only**: written by `logChange` (`db.ts`) from `setTag` and `setRetagAfter`, never updated or deleted, like an ERP change
+document. A save that changes nothing writes no row. Shown on the Supplier review page (latest 50) and in full in its Excel download.
+Added without a `SCHEMA_VERSION` bump.
 
 ### `org_settings`: choices a company made
 | Column | Type | Notes |
@@ -223,6 +238,7 @@ Tracking compares `units` and `cost` here with the **current** `qty` of the lots
 | `stock_lots` | `importer.ts` (`saveStock`) | delete that date's rows, then insert, in the stock file's transaction |
 | `org_settings` | `retag.ts` (`setRetagAfter`) | upsert one key |
 | `supplier_tags` | `supplierreview.ts` (`setTag`), from the Supplier review page | upsert or delete one row |
+| `change_log` | `db.ts` (`logChange`), called by `setTag` and `setRetagAfter` | insert only |
 | `clearance_actions` | `clearance.ts` (`applyBatch`) | insert, in a transaction with the lot updates |
 | sample data | `seed.ts` | companies and users directly; **sales and stock only through the importer functions (`saveSales`, `saveStock`)**; sample clearance actions with SQL that mirrors `applyBatch` |
 
@@ -295,7 +311,22 @@ These are deliberate shortcuts for the pre-launch phase. Items 1 to 3 should hap
 Read from the live schema on every commit by `scripts/docs.ts`; it must agree with the hand-written sections above. If it does not, the prose is out of date. Never edit this block by hand.
 
 <!-- BEGIN GENERATED:schema (do not edit; run `npm run docs:gen`) -->
-Schema version **5**. 11 tables: `clearance_actions`, `imports`, `lots`, `org_settings`, `orgs`, `sales_lines`, `sessions`, `stock_lots`, `stock_snapshots`, `supplier_tags`, `users`.
+Schema version **5**. 12 tables: `change_log`, `clearance_actions`, `imports`, `lots`, `org_settings`, `orgs`, `sales_lines`, `sessions`, `stock_lots`, `stock_snapshots`, `supplier_tags`, `users`.
+
+#### `change_log`
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `id` | INTEGER | yes |  | primary key |
+| `org_id` | INTEGER | no |  | → orgs.id |
+| `object` | TEXT | no |  |  |
+| `key` | TEXT | no |  |  |
+| `old` | TEXT | yes |  |  |
+| `new` | TEXT | yes |  |  |
+| `by` | TEXT | no |  |  |
+| `at` | TEXT | no |  |  |
+
+Indexes: `change_log_org` (org_id, id)
 
 #### `clearance_actions`
 

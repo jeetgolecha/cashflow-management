@@ -9,7 +9,10 @@ import { SUPPLIER } from "./supplierreview.ts";
 
 const pct = (x: number | null) => (x === null ? null : Math.round(x * 1000) / 1000);
 
-export async function supplierWorkbook(company: string, r: ReturnType<typeof supplierReview>): Promise<Buffer> {
+type Change = { object: string; key: string; old: string | null; new: string | null; by: string; at: string };
+const WHAT: Record<string, string> = { group: "Supplier group", brand: "Brand class", checked: "Validation form check" };
+
+export async function supplierWorkbook(company: string, r: ReturnType<typeof supplierReview>, history: Change[] = []): Promise<Buffer> {
   const wb = new ExcelJS.Workbook(); wb.creator = "Cashflow"; wb.created = new Date();
   const s = wb.addWorksheet("Summary");
   s.getColumn(1).width = 62; s.getColumn(2).width = 20;
@@ -57,5 +60,8 @@ export async function supplierWorkbook(company: string, r: ReturnType<typeof sup
   table(wb, "Possible groups", "Supplier names that may be one business", "Confirm on the Supplier review page to study them together.",
     [{ h: "Supplier names", w: 70 }, { h: "Bought, 12 months (₹)", w: 15, f: RS }, { h: "Why", w: 50 }],
     r.suggest.map((x) => [x.suppliers.join(" + "), Math.round(x.spend), x.reasons.join(", ")]));
+  table(wb, "Change history", "Every change to groups, brand classes and validation checks", "Old and new value, who and when (UTC). Kept permanently; nothing here can be edited.",
+    [{ h: "When (UTC)", w: 18 }, { h: "What", w: 20 }, { h: "Supplier or brand", w: 34 }, { h: "Was", w: 30 }, { h: "Now", w: 30 }, { h: "By", w: 26 }],
+    history.map((c) => [c.at, WHAT[c.object] ?? c.object, c.key, c.old ?? "(not set)", c.new ?? "(removed)", c.by]));
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

@@ -37,6 +37,8 @@ export interface Outcome { kind: "sales" | "stock"; read: number; loaded: number
  * Everything else loads, and anything that makes the insights thinner is said plainly as a warning.
  */
 const MAX_UNREADABLE = 0.5, STRAY_OK = 0.05, BLANK_WARN = 0.2;
+/** A stock lot whose purchase rate is more than this many times its sale rate is flagged as a likely keying slip (plausibility check). */
+export const COST_SLIP = 1.5;
 
 function tooBroken(read: number, bad: number, rejects: Reject[]): never | void {
   if (read === 0 || bad / read <= MAX_UNREADABLE) return;
@@ -44,6 +46,7 @@ function tooBroken(read: number, bad: number, rejects: Reject[]): never | void {
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
   throw new FileProblem(`More than half of the rows (${bad.toLocaleString("en-IN")} of ${read.toLocaleString("en-IN")}) could not be read${top ? `. The most common problem is "${top[0]}" (for example row ${rejects.find((r) => r.reason === top[0])?.row})` : ""}. This usually means a different report or column layout than we expect, not a few typing slips. Please check the export and upload again. Nothing was loaded.`);
 }
+const rupees = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 const share = (n: number, of: number) => (of ? n / of : 0);
 const pctTxt = (n: number, of: number) => `${Math.max(1, Math.round(share(n, of) * 100))}%`;
 
@@ -59,6 +62,7 @@ export function saveSales(orgId: number, importId: number, rows: SalesRow[], ran
   const to = range?.to ?? rows.reduce((a, r) => (r.day > a ? r.day : a), rows[0].day);
   db.exec("BEGIN");
   try {
+    const was = one<{ v: number | null }>("SELECT SUM(taxable) v FROM sales_lines WHERE org_id=? AND day>=? AND day<=?", orgId, from, to)?.v ?? 0;
     const replaced = run("DELETE FROM sales_lines WHERE org_id=? AND day>=? AND day<=?", orgId, from, to).changes;
     const ins = db.prepare("INSERT INTO sales_lines(org_id,import_id,barcode,day,bill,qty,value,taxable,mrp,cost,section,supplier,brand) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
     const lot = db.prepare(`INSERT INTO lots(org_id,barcode,section,product,brand,supplier,size,mrp,cost,qty,purchased)
@@ -73,7 +77,7 @@ export function saveSales(orgId: number, importId: number, rows: SalesRow[], ran
     run(`UPDATE lots SET last_sale = x.d FROM (SELECT barcode, MAX(day) d FROM sales_lines WHERE org_id=? AND qty>0 GROUP BY barcode) x
          WHERE lots.org_id=? AND lots.barcode=x.barcode`, orgId, orgId);
     db.exec("COMMIT");
-    return { from, to, replaced };
+    return { from, to, replaced, was, now: rows.reduce((a, r) => a + r.taxable, 0) };
   } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
 
@@ -172,7 +176,7 @@ export async function loadFile(orgId: number, importId: number, path: string, or
     if (n < 30) warnings.push(`Only ${n} sales line${n === 1 ? "" : "s"}. If this is meant to be a whole month, please check the export.`);
     const s = saveSales(orgId, importId, rows, range);
     return { kind: "sales", read, loaded: rows.length, rejected: bad, from: s.from, to: s.to, rejects, warnings,
-      message: `${rows.length.toLocaleString("en-IN")} sales lines for ${s.from} to ${s.to}.${s.replaced ? ` Replaced ${s.replaced.toLocaleString("en-IN")} lines already held for those dates.` : ""}` };
+      message: `${rows.length.toLocaleString("en-IN")} sales lines for ${s.from} to ${s.to}.${s.replaced ? ` Replaced ${s.replaced.toLocaleString("en-IN")} lines already held for those dates: net sales were ${rupees(s.was)}, now ${rupees(s.now)} (${Math.round(s.now - s.was) === 0 ? "no change" : `${s.now > s.was ? "+" : "−"}${rupees(Math.abs(s.now - s.was))}`}).` : ""}` };
   }
 
   const snap = snapDate || snapshotDateFromName(originalName) || opts.stockDefault || null;
@@ -195,6 +199,8 @@ export async function loadFile(orgId: number, importId: number, path: string, or
     .filter(([f, , blank]) => !sc.has(f) || share(rows.filter(blank).length, rows.length) >= 0.5).map(([, label]) => label);
   if (snames.length) warnings.push(`${snames.join(", ")} ${snames.length === 1 ? "is" : "are"} missing or mostly blank in this stock report, so scorecards and clearance batches that group by ${snames.length === 1 ? "it" : "them"} will be thin.`);
   if (bad > 0) warnings.push(`${bad.toLocaleString("en-IN")} row${bad === 1 ? "" : "s"} (${pctTxt(bad, read)}) could not be read and ${bad === 1 ? "was" : "were"} left out. The first few are listed below.`);
+  const dearLots = rows.filter((r) => r.qty > 0 && r.mrp > 0 && r.cost > r.mrp * COST_SLIP);
+  if (dearLots.length) warnings.push(`${dearLots.length.toLocaleString("en-IN")} lot${dearLots.length === 1 ? " has" : "s have"} a PURCHASE RATE more than ${COST_SLIP}× the SALE RATE (for example barcode ${dearLots[0].barcode}). A markdown rarely goes that far, so it is usually a keying slip in the purchase entry. Check them in Quanto: until fixed, they overstate stock value and money stuck.`);
   const s = saveStock(orgId, importId, snap, rows);
   return { kind: "stock", read, loaded: s.lots, rejected: bad, from: snap, to: snap, rejects, warnings,
     message: `${s.lots.toLocaleString("en-IN")} lots in stock on ${snap}.${s.isNewest ? " This is now your current stock." : " An older date than your current stock, so it only adds to the stock trend."}` };

@@ -9,7 +9,7 @@
  *             INFERRED, never certain, and is always labelled so.
  * The data does not say who changed a price. Each finding is a prompt to check, not proof of wrongdoing.
  */
-import { all, db, one, run } from "./db.ts";
+import { all, db, logChange, one, run } from "./db.ts";
 import { dataDate, hasStock } from "./reports.ts";
 import { floorPrice, GST, LADDER } from "./clearance.ts";
 
@@ -36,8 +36,9 @@ export function retagAfter(orgId: number) {
   const v = Number(one<{ value: string }>("SELECT value FROM org_settings WHERE org_id=? AND key='retag_after'", orgId)?.value);
   return RETAG.choices.includes(v) ? v : RETAG.after;
 }
-export function setRetagAfter(orgId: number, v: number) {
+export function setRetagAfter(orgId: number, v: number, by: string) {
   if (!RETAG.choices.includes(v)) return false;
+  logChange(orgId, "retag_after", "days", String(retagAfter(orgId)), String(v), by);
   run("INSERT INTO org_settings(org_id,key,value) VALUES(?,'retag_after',?) ON CONFLICT(org_id,key) DO UPDATE SET value=excluded.value", orgId, String(v));
   return true;
 }
