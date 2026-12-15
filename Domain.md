@@ -34,6 +34,7 @@ price that is still above cost.
 | **Fresh lot / fresh share** | A lot less than about 2 months old when it sold. A brand's *fresh share* is the part of its sales that came from such lots. High means new stock sells soon after it arrives. |
 | **Old lot / old share** | A lot more than 6 months old when it sold. High means the brand is selling through old stock. |
 | **Stuck stock** | Stock older than 180 days with no sale for 90 days. The clearance pool. |
+| **Bought vs stock now (Suppliers page)** | "Bought 2–12 mo ago" is lots bought 2 to 12 months back (sold plus left), so each has had its full 60 days; "Stock now" is everything on the latest stock report, whenever bought. They cover different lots and do not add up; owners asked about this, so the page says it. |
 | **Stock cover (days)** | Stock at cost ÷ average daily cost of sales. How many days the stock would last. |
 | **Sell-through** | Share of a lot's value sold within a period (here 30 or 60 days after purchase). |
 | **Open-to-buy** | The classic buying budget: expected sales + stock wanted at the end − stock you can really sell today. |

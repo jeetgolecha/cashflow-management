@@ -27,14 +27,14 @@
   </div>
   <p class="muted">Across all lots, <b><%= pct(sc.avg, 0) %></b> of a lot's value sells within 60 days. A <%= labels[by].toLowerCase() %> is scored <b>Scale up</b> or <b>Cut back</b> when it is 8 points or more above or below that, after allowing for how little data it may have. Under ₹1,00,000 bought in the period is not scored.</p>
   <div class="scroll"><table>
-    <thead><tr><th><%= labels[by] %></th><th class="r">Bought, 12 mo</th><th class="r">Sold within 60 days</th><th class="r">Margin</th><th class="r">Stock now</th><th class="r">Stuck</th><th>Verdict</th></tr></thead>
+    <thead><tr><th><%= labels[by] %></th><th class="r" title="Lots bought 2 to 12 months ago, at cost: what has sold plus what is still on hand. The last 60 days are left out because their 60 days have not played out yet.">Bought 2–12 mo ago</th><th class="r">Sold within 60 days</th><th class="r">Margin</th><th class="r" title="Everything on your latest stock report at cost, whenever it was bought">Stock now</th><th class="r">Stuck</th><th>Verdict</th></tr></thead>
     <tbody><% rows.forEach(r => { %>
       <tr><td><%= r.name %></td><td class="r"><%= short(r.spend) %></td>
         <td class="r"><% if (r.sellThrough != null) { %><span class="strong"><%= pct(r.sellThrough, 0) %></span><% } else { %>—<% } %></td>
         <td class="r"><%= pct(r.gm, 1) %></td><td class="r"><%= short(r.stock) %></td><td class="r"><%= short(r.trapped) %></td>
         <td><span class="tag <%= tag[r.verdict] %>"><%= r.verdict %></span></td></tr>
     <% }) %></tbody></table></div>
-  <p class="muted small">Showing <%= rows.length %> of <%= total %>. "Sold within 60 days" is by value at cost. "Stuck" is stock older than 180 days with no sale for 90 days. A verdict is a prompt for a conversation with the supplier, not a verdict on its own: check price, credit terms and returns too.</p>
+  <p class="muted small">Showing <%= rows.length %> of <%= total %>. "Sold within 60 days" is by value at cost. "Bought" covers lots bought 2 to 12 months ago (what sold plus what is left), so each lot has had its full 60 days. "Stock now" is everything on your latest stock report at cost, whenever it was bought, so it also holds the last 2 months' buying and anything older than a year: the two columns are not meant to add up. "Stuck" is the part of stock now bought over 180 days ago with no sale for 90 days. A verdict is a prompt for a conversation with the supplier, not a verdict on its own: check price, credit terms and returns too.</p>
 </section>
 <% } %>
 </main>
